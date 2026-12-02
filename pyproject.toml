@@ -20,6 +20,8 @@ dependencies = [
     "opencv-python-headless>=4.7",
     "pandas>=2.0",
     "pyarrow>=12",
+    "pypdf>=4",
+    "pypdfium2>=4.20",
 ]
 
 [project.optional-dependencies]

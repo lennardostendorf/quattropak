@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quattropak · assemble</title>
+<link rel="icon" type="image/svg+xml" href="__FAVICON__">
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--line:#e2e5ea;--text:#1d2330;--muted:#6b7385;--acc:#2f6fed;--acc2:#e8f0ff;--warn:#b25b00;--guide:#ff2fb3}
+*{box-sizing:border-box}
+html,body{margin:0;font:13px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);background:var(--bg)}
+header{position:sticky;top:0;z-index:4;min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:6px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+#logo svg{width:30px;height:30px;display:block;image-rendering:pixelated}
+header h1{font-size:15px;margin:0;font-weight:600;white-space:nowrap}
+header .meta{color:var(--muted);font-size:12px}
+header .sp{flex:1}
+button,select,input{font:inherit;color:inherit}
+button{background:#fff;border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer}
+button:hover{border-color:#b9c0cc}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+select,input[type=text],input[type=number]{border:1px solid var(--line);border-radius:6px;padding:2px 5px;background:#fff;min-width:0}
+input[type=number]{width:66px}
+input[type=color]{width:28px;height:22px;padding:0 1px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer}
+.small{font-size:11px;color:var(--muted)}
+#intro{margin:10px 14px 0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:12.5px}
+#intro p{margin:3px 0}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:#f2f4f8;border:1px solid var(--line);border-radius:3px;padding:0 3px}
+#app{display:grid;grid-template-columns:300px minmax(0,1fr) 290px;gap:12px;padding:10px 14px 40px;align-items:start}
+@media (max-width:1150px){#app{grid-template-columns:1fr}}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+aside h2{font-size:13.5px;margin:2px 0 6px;font-weight:600}
+details{border-top:1px solid var(--line);padding:5px 0}
+details:first-of-type{border-top:0}
+summary{cursor:pointer;font-weight:600;padding:2px 0}
+.row{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}
+.row label{display:flex;align-items:center;gap:5px}
+.row .lbl{color:var(--muted);min-width:70px}
+.mini{padding:1px 6px;font-size:12px}
+.item{border:1px solid var(--line);border-radius:7px;padding:5px 7px;margin:6px 0;cursor:pointer}
+.item.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc2)}
+.item .name{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item input.lab{width:44px;font-weight:700}
+.item .info{font-size:11.5px;color:var(--muted)}
+.item .info.bad{color:var(--warn)}
+#stage{background:repeating-conic-gradient(#e9ecf1 0 25%,#f6f7f9 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:8px;padding:18px;overflow:auto}
+#page{position:relative;margin:0 auto;box-shadow:0 1px 5px rgba(0,0,0,.25);overflow:visible}
+.pn{position:absolute;cursor:move;touch-action:none;user-select:none}
+.pn img{display:block;width:100%;height:100%;pointer-events:none;-webkit-user-drag:none}
+.pn.sel{outline:2px solid var(--acc);outline-offset:0}
+.pn .h{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:var(--acc);border:2px solid #fff;border-radius:3px;cursor:nwse-resize;display:none}
+.pn.sel .h{display:block}
+.lb{position:absolute;white-space:nowrap;pointer-events:none;line-height:1.15}
+.gd{position:absolute;background:var(--guide);pointer-events:none;z-index:3}
+#status{font-size:12px;margin:6px 2px 0}
+.warn{font-size:12px;color:var(--warn);margin:3px 2px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <span id="logo" title="Quattropak">__LOGO_SVG__</span><h1>quattropak · assemble</h1>
+  <span class="meta" id="hmeta"></span>
+  <span class="sp"></span>
+  <button id="bUndo" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="bLoad" title="Apply a layout saved earlier">Load layout…</button>
+  <input type="file" id="fLoad" accept=".json,application/json" class="hidden">
+  <button id="bSave" class="primary" title="Download the layout; build the figure with quattropak render">Save layout.json</button>
+</header>
+<div id="intro">
+  <p>The panels start in rows, in the order given, filling the page width with even gaps. <b>Drag</b> a panel to move it and the <b>blue corner</b> to resize it (proportions stay fixed). Panels snap to each other's edges and centres, to exactly one gap from a neighbour, to equal heights or widths and to their own size (100 %); hold <b>Alt</b> to place freely. Arrow keys nudge the selected panel (Shift: 2 mm, Alt: 0.1 mm). <b>Save layout.json</b>, then <code>quattropak render layout.json</code> builds the figure: PDF panels stay vectors in the PDF.</p>
+</div>
+<div id="app">
+  <aside>
+    <h2>Panels</h2>
+    <div id="items"></div>
+    <div class="row"><button class="mini" id="bRelPos" title="A, B, C ... from top left to bottom right">Letters by position</button><button class="mini" id="bRelList" title="A, B, C ... in list order">Letters in list order</button></div>
+  </aside>
+  <section>
+    <div id="stage"><div id="page"></div></div>
+    <div id="status"></div>
+    <div id="warnings"></div>
+  </section>
+  <aside>
+    <details open><summary>Page</summary>
+      <div class="row"><span class="lbl">width</span><input type="number" data-k="page.width_mm" min="20" step="5"><span class="small">mm</span>
+        <button class="mini" data-w="85">85</button><button class="mini" data-w="120">120</button><button class="mini" data-w="180">180</button></div>
+      <div class="row"><span class="lbl">height</span><input type="number" data-k="page.height_mm" min="10" step="5" placeholder="auto"><span class="small">mm (empty = fit)</span></div>
+      <div class="row"><span class="lbl">margin</span><input type="number" data-k="page.margin_mm" min="0" step="0.5"><span class="small">mm</span>
+        <span class="small">colour</span><input type="color" data-k="page.background"></div>
+    </details>
+    <details open><summary>Spacing</summary>
+      <div class="row"><span class="lbl">gap</span><input type="number" data-k="gap_mm" min="0" step="0.5"><span class="small">mm</span></div>
+      <div class="row"><span class="lbl">row height</span><input type="number" data-k="row_height_mm" min="5" step="5"><span class="small">mm (target)</span></div>
+      <div class="row"><button id="bAuto" title="Rows in list order, each filling the page width">Auto layout</button><label><input type="checkbox" id="snapOn" checked>snapping</label></div>
+    </details>
+    <details open><summary>Panel letters</summary>
+      <div class="row"><label><input type="checkbox" data-k="labels.show">show</label><select data-k="labels.style" id="styleSel"></select>
+        <select data-k="labels.position"><option value="above">above the panel</option><option value="inside">on the panel</option></select></div>
+      <div class="row"><span class="lbl">font</span><input type="text" data-k="labels.font" style="width:80px"><input type="number" data-k="labels.size_pt" min="4" step="0.5" style="width:54px"><span class="small">pt</span>
+        <label><input type="checkbox" data-k="labels.bold">bold</label><input type="color" data-k="labels.color"></div>
+      <div class="row"><span class="lbl">offset</span><input type="number" data-k="labels.offset_mm.0" step="0.25" style="width:58px"><input type="number" data-k="labels.offset_mm.1" step="0.25" style="width:58px"><span class="small">mm (x, y)</span></div>
+    </details>
+    <details open><summary>Output</summary>
+      <div class="row"><span class="lbl">resolution</span><input type="number" data-k="output.dpi" min="72" step="50"><span class="small">dpi</span></div>
+      <div class="row"><span class="lbl">formats</span><label><input type="checkbox" data-fmt="pdf">PDF</label><label><input type="checkbox" data-fmt="svg">SVG</label><label><input type="checkbox" data-fmt="png">PNG</label><label><input type="checkbox" data-fmt="tiff">TIFF</label></div>
+      <div class="row"><span class="lbl">file name</span><input type="text" data-k="output.basename" style="width:130px"></div>
+    </details>
+  </aside>
+</div>
+<script>
+"use strict";
+const M = /*__MANIFEST__*/null;
+const PT_MM = 25.4 / 72, LABEL_LINE = 1.15, MIN_W = 5;
+const $ = id => document.getElementById(id);
+const clone = o => JSON.parse(JSON.stringify(o));
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+// ------------------------------------------------------------------ layout helpers (tested against Python)
+function labelText(i, style) {
+  let n = i, letters = "";
+  while (true) { letters = String.fromCharCode(65 + n % 26) + letters; n = Math.floor(n / 26) - 1; if (n < 0) break; }
+  if (style.includes("a")) letters = letters.toLowerCase();
+  return { "A": "{}", "a": "{}", "A.": "{}.", "a.": "{}.", "(A)": "({})", "(a)": "({})" }[style].replace("{}", letters);
+}
+function labelSpace(s) { return s.labels.show && s.labels.position === "above" ? +s.labels.size_pt * PT_MM * LABEL_LINE : 0; }
+function labelBox(p, lab) {
+  const size = +lab.size_pt * PT_MM, off = lab.offset_mm || [0, 0];
+  return [+p.x_mm + +off[0], +p.y_mm + +off[1] - (lab.position === "above" ? size * LABEL_LINE : 0)];
+}
+// rows in the given order filling the content width; aspects = h / w of each panel
+function justify(aspects, W, m, g, target, lab) {
+  const n = aspects.length, C = W - 2 * m, best = new Array(n + 1).fill(Infinity), prev = new Array(n + 1).fill(0);
+  best[0] = 0;
+  const rowH = (i, j) => { let r = 0; for (let k = i; k < j; k++) r += 1 / aspects[k]; return (C - (j - i - 1) * g) / r; };
+  for (let j = 1; j <= n; j++) for (let i = j - 1; i >= Math.max(0, j - 8); i--) {
+    const h = rowH(i, j);
+    if (h <= 0) break;
+    let cost = Math.pow((h - target) / target, 2);
+    if (j === n && h > target) cost = 0;     // a last row that would be too tall is not stretched
+    if (best[i] + cost < best[j]) { best[j] = best[i] + cost; prev[j] = i; }
+  }
+  const rows = [];
+  for (let j = n; j > 0; j = prev[j]) rows.unshift([prev[j], j]);
+  const out = new Array(n);
+  let y = m;
+  rows.forEach(([i, j], r) => {
+    let h = rowH(i, j);
+    if (r === rows.length - 1 && h > target) h = target;
+    y += lab;
+    let x = m;
+    for (let k = i; k < j; k++) { const w = h / aspects[k]; out[k] = { x, y, w }; x += w + g; }
+    y += h + g;
+  });
+  return out;
+}
+// lines a moving or resizing panel can snap to; rects: [{x, y, w, h}]
+function snapLines(rects, skip, W, H, m, g, lab) {
+  const xs = [], ys = [];
+  xs.push({ v: m, t: "edge" }, { v: W - m, t: "edge" }, { v: W / 2, t: "center" });
+  ys.push({ v: m + lab, t: "edge" });
+  if (H) ys.push({ v: H - m, t: "edge" });
+  rects.forEach((o, j) => {
+    if (j === skip) return;
+    xs.push({ v: o.x, t: "edge" }, { v: o.x + o.w, t: "edge" }, { v: o.x + o.w / 2, t: "center" }, { v: o.x + o.w + g, t: "after" }, { v: o.x - g, t: "before" });
+    ys.push({ v: o.y, t: "edge" }, { v: o.y + o.h, t: "edge" }, { v: o.y + o.h / 2, t: "center" }, { v: o.y + o.h + g + lab, t: "after" }, { v: o.y - lab - g, t: "before" });
+  });
+  return { xs, ys };
+}
+const SIDES = [[0, ["edge", "after"]], [1, ["edge", "before"]], [0.5, ["center"]]];   // [fraction of size, line types]
+function bestSnap(pos, size, lines, thr) {
+  let best = null;
+  for (const [f, types] of SIDES) for (const l of lines) {
+    if (!types.includes(l.t)) continue;
+    const d = l.v - (pos + f * size);
+    if (Math.abs(d) <= thr && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, v: l.v };
+  }
+  return best;
+}
+function snapMove(r, lines, thr) {
+  const sx = bestSnap(r.x, r.w, lines.xs, thr), sy = bestSnap(r.y, r.h, lines.ys, thr);
+  return { x: r.x + (sx ? sx.d : 0), y: r.y + (sy ? sy.d : 0), gx: sx ? sx.v : null, gy: sy ? sy.v : null };
+}
+// resizing from the bottom-right corner with fixed proportions (aspect = h / w)
+function snapResize(r, aspect, w, lines, rects, skip, natural, thr) {
+  let best = null;
+  const take = (w2, d, gx, gy) => { if (w2 >= MIN_W && Math.abs(d) <= thr && (!best || Math.abs(d) < Math.abs(best.d))) best = { w: w2, d, gx, gy }; };
+  for (const l of lines.xs) if (l.t === "edge" || l.t === "before") take(l.v - r.x, l.v - (r.x + w), l.v, null);
+  for (const l of lines.ys) if (l.t === "edge" || l.t === "before") take((l.v - r.y) / aspect, l.v - (r.y + w * aspect), null, l.v);
+  rects.forEach((o, j) => { if (j !== skip) { take(o.h / aspect, o.h - w * aspect, null, null); take(o.w, o.w - w, null, null); } });
+  if (natural) take(natural, natural - w, null, null);
+  return best ? { w: best.w, gx: best.gx, gy: best.gy } : { w: Math.max(MIN_W, w), gx: null, gy: null };
+}
+// reading order: rows of panels that overlap vertically by more than half, then left to right
+function readingOrder(rects) {
+  const idx = rects.map((_, i) => i).sort((a, b) => rects[a].y - rects[b].y || rects[a].x - rects[b].x), rows = [];
+  for (const i of idx) {
+    const r = rows.length ? rows[rows.length - 1] : null, a = r ? rects[r[0]] : null, b = rects[i];
+    const ov = a ? Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) : -1;
+    if (a && ov > 0.5 * Math.min(a.h, b.h)) r.push(i); else rows.push([i]);
+  }
+  return rows.flatMap(r => r.sort((a, b) => rects[a].x - rects[b].x));
+}
+function pageHeight(s, rects) {
+  if (s.page.height_mm) return +s.page.height_mm;
+  return Math.max(1, ...rects.map(r => r.y + r.h)) + +s.page.margin_mm;
+}
+// ------------------------------------------------------------------ end of layout helpers
+
+function merge(base, over) {
+  const out = clone(base);
+  for (const k in (over || {})) out[k] = (out[k] && typeof out[k] === "object" && !Array.isArray(out[k]) && over[k] && typeof over[k] === "object" && !Array.isArray(over[k])) ? merge(out[k], over[k]) : clone(over[k]);
+  return out;
+}
+function withDefaults(s) {
+  s = clone(s);
+  for (const k of ["page", "labels", "output"]) s[k] = merge(M.defaults[k], s[k]);
+  for (const k of ["gap_mm", "row_height_mm"]) if (s[k] == null) s[k] = M.defaults[k];
+  return s;
+}
+let spec = withDefaults(M.spec);
+let P = M.panels.slice();                 // preview and size information, same order as spec.panels
+const BASE = clone(spec);
+const STORE = "quattropak-assemble:" + M.id;
+const aspect = i => P[i].natural_mm[1] / P[i].natural_mm[0];
+const rectsOf = () => spec.panels.map((p, i) => ({ x: +p.x_mm, y: +p.y_mm, w: +p.w_mm, h: +p.w_mm * aspect(i) }));
+let sel = -1, k = 1, guides = [], history = [];
+
+function autoLayout() {
+  const s = spec, pos = justify(P.map((_, i) => aspect(i)), +s.page.width_mm, +s.page.margin_mm, +s.gap_mm, +s.row_height_mm, labelSpace(s));
+  pos.forEach((r, i) => Object.assign(s.panels[i], { x_mm: r.x, y_mm: r.y, w_mm: r.w }));
+}
+function remember() { history.push(JSON.stringify({ spec, P })); if (history.length > 100) history.shift(); $("bUndo").disabled = false; }
+function undo() {
+  if (!history.length) return;
+  const h = JSON.parse(history.pop()); spec = h.spec; P = h.P;
+  $("bUndo").disabled = !history.length; buildItems(); syncControls(); draw(); save();
+}
+
+// ------------------------------------------------------------------ drawing
+const pageEl = $("page");
+let panelEls = [];
+function buildPage() {
+  pageEl.innerHTML = "";
+  panelEls = P.map((p, i) => {
+    const d = document.createElement("div"); d.className = "pn";
+    d.innerHTML = `<img alt="${esc(p.name)}"><div class="h" title="resize"></div>`;
+    d.querySelector("img").src = p.src;
+    d._p = p;
+    d.addEventListener("pointerdown", e => startDrag(e, i, e.target.classList.contains("h")));
+    pageEl.appendChild(d);
+    return d;
+  });
+}
+function draw() {
+  const s = spec, W = +s.page.width_mm, rects = rectsOf(), H = pageHeight(s, rects);
+  k = Math.max(1, ($("stage").clientWidth - 40) / W);
+  pageEl.style.width = (W * k) + "px"; pageEl.style.height = (H * k) + "px"; pageEl.style.background = s.page.background;
+  if (panelEls.length !== P.length || panelEls.some((d, i) => d._p !== P[i])) buildPage();
+  rects.forEach((r, i) => {
+    const d = panelEls[i];
+    Object.assign(d.style, { left: r.x * k + "px", top: r.y * k + "px", width: r.w * k + "px", height: r.h * k + "px" });
+    d.classList.toggle("sel", i === sel);
+  });
+  pageEl.querySelectorAll(".lb, .gd").forEach(e => e.remove());
+  if (s.labels.show) spec.panels.forEach(p => {
+    if (!p.label) return;
+    const [lx, ly] = labelBox(p, s.labels), e = document.createElement("div");
+    e.className = "lb"; e.textContent = p.label;
+    Object.assign(e.style, { left: lx * k + "px", top: ly * k + "px", fontSize: (+s.labels.size_pt * PT_MM * k) + "px", fontWeight: s.labels.bold ? "700" : "400", color: s.labels.color, fontFamily: `"${s.labels.font}", Arial, Helvetica, sans-serif` });
+    pageEl.appendChild(e);
+  });
+  for (const [gx, gy] of guides) {
+    const e = document.createElement("div"); e.className = "gd";
+    if (gx != null) Object.assign(e.style, { left: (gx * k - 0.5) + "px", top: "-12px", width: "1px", height: (H * k + 24) + "px" });
+    else Object.assign(e.style, { top: (gy * k - 0.5) + "px", left: "-12px", height: "1px", width: (W * k + 24) + "px" });
+    pageEl.appendChild(e);
+  }
+  // information
+  $("hmeta").textContent = `${P.length} panels · page ${W.toFixed(0)} × ${H.toFixed(1)} mm · v${M.version}`;
+  $("status").innerHTML = `Page <b>${W.toFixed(0)} × ${H.toFixed(1)} mm</b>${s.page.height_mm ? "" : " (height fits the panels)"} → ${Math.round(W / 25.4 * s.output.dpi)} × ${Math.round(H / 25.4 * s.output.dpi)} px at ${s.output.dpi} dpi.`;
+  const warn = [];
+  rects.forEach((a, i) => {
+    if (a.x < -0.05 || a.y < -0.05 || a.x + a.w > W + 0.05 || a.y + a.h > H + 0.05) warn.push(`${spec.panels[i].label || P[i].name} extends beyond the page.`);
+    rects.forEach((b, j) => { if (j > i && Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.05 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.05) warn.push(`${spec.panels[i].label || P[i].name} and ${spec.panels[j].label || P[j].name} overlap.`); });
+  });
+  $("warnings").innerHTML = warn.map(t => `<div class="warn">⚠ ${esc(t)}</div>`).join("");
+  updateItemInfo();
+}
+
+// ------------------------------------------------------------------ panel list
+function infoText(i) {
+  const p = spec.panels[i], q = P[i], w = +p.w_mm, h = w * aspect(i), pct = 100 * w / q.natural_mm[0];
+  let t = `${w.toFixed(1)} × ${h.toFixed(1)} mm · ${pct.toFixed(0)} %`, bad = false;
+  if (q.kind === "raster") { const ppi = q.px[0] / (w / 25.4); t += ` · ${Math.round(ppi)} ppi`; bad = ppi < 300; }
+  else t += ` · vector, text ${pct.toFixed(0)} % of its size`;
+  return [t, bad];
+}
+function buildItems() {
+  const box = $("items"); box.innerHTML = "";
+  spec.panels.forEach((p, i) => {
+    const d = document.createElement("div"); d.className = "item" + (i === sel ? " sel" : "");
+    d.innerHTML = `<div class="row"><input type="text" class="lab" title="panel letter"><span class="name" title="${esc(P[i].name)}">${esc(P[i].name)}</span>
+      <button class="mini up" title="earlier in the list">↑</button><button class="mini dn" title="later in the list">↓</button></div>
+      <div class="row"><span class="info"></span><button class="mini nat" title="its own size (${P[i].kind === "raster" ? (P[i].ppi ? Math.round(P[i].ppi) + " ppi as stored" : M.default_ppi + " ppi") : "PDF page size"})">100 %</button></div>`;
+    d.querySelector(".lab").value = p.label || "";
+    d.querySelector(".lab").oninput = e => { p.label = e.target.value; draw(); save(); };
+    d.querySelector(".lab").onfocus = () => remember();
+    d.onclick = e => { if (e.target.tagName !== "INPUT" && e.target.tagName !== "BUTTON") select(i); };
+    d.querySelector(".nat").onclick = () => { remember(); p.w_mm = P[i].natural_mm[0]; draw(); save(); };
+    const move = to => { if (to < 0 || to >= P.length) return; remember(); spec.panels.splice(to, 0, spec.panels.splice(i, 1)[0]); P.splice(to, 0, P.splice(i, 1)[0]); sel = to; buildPage(); buildItems(); draw(); save(); };
+    d.querySelector(".up").onclick = () => move(i - 1);
+    d.querySelector(".dn").onclick = () => move(i + 1);
+    box.appendChild(d);
+  });
+  updateItemInfo();
+}
+function updateItemInfo() {
+  [...$("items").children].forEach((d, i) => { if (!spec.panels[i]) return; const [t, bad] = infoText(i), e = d.querySelector(".info"); e.textContent = t; e.classList.toggle("bad", bad); d.classList.toggle("sel", i === sel); });
+}
+function select(i) { sel = i; draw(); }
+
+// ------------------------------------------------------------------ dragging and resizing
+let drag = null;
+function pageMM(e) { const r = pageEl.getBoundingClientRect(); return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; }
+function startDrag(e, i, resize) {
+  e.preventDefault(); e.stopPropagation();
+  remember();
+  sel = i;
+  const [mx, my] = pageMM(e), p = spec.panels[i];
+  drag = { i, resize, mx, my, x0: +p.x_mm, y0: +p.y_mm, w0: +p.w_mm };
+  draw();
+}
+window.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const s = spec, [mx, my] = pageMM(e), p = s.panels[drag.i], rects = rectsOf(), a = aspect(drag.i);
+  const snap = $("snapOn").checked && !e.altKey, thr = Math.min(3, 8 / k);
+  const lines = snapLines(rects, drag.i, +s.page.width_mm, s.page.height_mm ? +s.page.height_mm : 0, +s.page.margin_mm, +s.gap_mm, labelSpace(s));
+  if (drag.resize) {
+    const w = Math.max(MIN_W, Math.max(mx - drag.x0, (my - drag.y0) / a));
+    const r = snap ? snapResize({ x: drag.x0, y: drag.y0 }, a, w, lines, rects, drag.i, P[drag.i].natural_mm[0], thr) : { w, gx: null, gy: null };
+    p.w_mm = r.w; guides = [];
+    if (r.gx != null) guides.push([r.gx, null]);
+    if (r.gy != null) guides.push([null, r.gy]);
+  } else {
+    const x = drag.x0 + mx - drag.mx, y = drag.y0 + my - drag.my, r = rects[drag.i];
+    const m = snap ? snapMove({ x, y, w: r.w, h: r.h }, lines, thr) : { x, y, gx: null, gy: null };
+    p.x_mm = m.x; p.y_mm = m.y; guides = [];
+    if (m.gx != null) guides.push([m.gx, null]);
+    if (m.gy != null) guides.push([null, m.gy]);
+  }
+  draw();
+});
+window.addEventListener("pointerup", () => { if (!drag) return; drag = null; guides = []; draw(); save(); });
+$("page").addEventListener("pointerdown", e => { if (e.target === pageEl) { sel = -1; draw(); } });
+window.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+  if (sel < 0 || ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement && document.activeElement.tagName)) return;
+  const st = e.shiftKey ? 2 : e.altKey ? 0.1 : 0.5, d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+  if (!d) return;
+  e.preventDefault(); remember();
+  spec.panels[sel].x_mm = +spec.panels[sel].x_mm + d[0]; spec.panels[sel].y_mm = +spec.panels[sel].y_mm + d[1];
+  draw(); save();
+});
+
+// ------------------------------------------------------------------ settings
+function getK(path) { return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), spec); }
+function setK(path, v) { const ks = path.split("."), last = ks.pop(); const o = ks.reduce((o, k) => o[k], spec); o[last] = v; }
+$("styleSel").innerHTML = M.label_styles.map(s => `<option>${s}</option>`).join("");
+document.querySelectorAll("[data-k]").forEach(el => {
+  el.addEventListener("focus", () => remember());
+  el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", () => {
+    if (el.type === "checkbox" || el.tagName === "SELECT") remember();
+    let v;
+    if (el.type === "checkbox") v = el.checked;
+    else if (el.type === "number") { if (el.value === "") { if (el.dataset.k === "page.height_mm") v = null; else return; } else v = +el.value; }
+    else v = el.value;
+    setK(el.dataset.k, v);
+    if (el.dataset.k === "labels.style") relabel(spec.panels.map((_, i) => i), true);
+    draw(); save();
+  });
+});
+document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => { remember(); spec.page.width_mm = +b.dataset.w; autoLayout(); syncControls(); draw(); save(); });
+document.querySelectorAll("[data-fmt]").forEach(el => el.onchange = () => {
+  remember();
+  const f = el.dataset.fmt, set = new Set(spec.output.formats);
+  el.checked ? set.add(f) : set.delete(f);
+  spec.output.formats = ["pdf", "svg", "png", "tiff"].filter(x => set.has(x));
+  save();
+});
+function syncControls() {
+  document.querySelectorAll("[data-k]").forEach(el => { const v = getK(el.dataset.k); if (el.type === "checkbox") el.checked = !!v; else el.value = v == null ? "" : v; });
+  document.querySelectorAll("[data-fmt]").forEach(el => el.checked = spec.output.formats.includes(el.dataset.fmt));
+  $("bUndo").disabled = !history.length;
+}
+// letters: keepOrder = true re-styles the current sequence; otherwise order is a list of panel indices
+function relabel(order, keepOrder) {
+  if (keepOrder) { order = spec.panels.map((_, i) => i).filter(i => spec.panels[i].label).sort((a, b) => letterIndex(spec.panels[a].label) - letterIndex(spec.panels[b].label)); }
+  order.forEach((i, n) => spec.panels[i].label = labelText(n, spec.labels.style));
+  buildItems();
+}
+function letterIndex(t) { const s = String(t).replace(/[^A-Za-z]/g, "").toUpperCase(); let n = 0; for (const c of s) n = n * 26 + (c.charCodeAt(0) - 64); return n || 1e9; }
+$("bRelPos").onclick = () => { remember(); relabel(readingOrder(rectsOf())); draw(); save(); };
+$("bRelList").onclick = () => { remember(); relabel(spec.panels.map((_, i) => i)); draw(); save(); };
+$("bAuto").onclick = () => { remember(); autoLayout(); draw(); save(); };
+$("bUndo").onclick = undo;
+
+// ------------------------------------------------------------------ save / load
+function save() { try { localStorage.setItem(STORE, JSON.stringify(spec)); } catch (e) { /* storage unavailable */ } }
+function cleanSpec() {
+  const s = clone(spec);
+  s.kind = "assembly"; s.quattropak = M.version;
+  s.panels = s.panels.map((p, i) => ({ path: p.path, label: p.label || "", x_mm: +(+p.x_mm).toFixed(3), y_mm: +(+p.y_mm).toFixed(3), w_mm: +(+p.w_mm).toFixed(3), h_mm: +(+p.w_mm * aspect(i)).toFixed(3) }));
+  return s;
+}
+function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+$("bSave").onclick = () => download((spec.output.basename || "figure") + "_layout.json", new Blob([JSON.stringify(cleanSpec(), null, 1) + "\n"], { type: "application/json" }));
+$("bLoad").onclick = () => $("fLoad").click();
+$("fLoad").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const s = withDefaults(JSON.parse(await f.text()));
+    if (s.kind !== "assembly") throw new Error("not an assembly layout");
+    const byPath = new Map(s.panels.map(p => [p.path, p])), missing = spec.panels.filter(p => !byPath.has(p.path)).length;
+    remember();
+    const panels = spec.panels.map(p => Object.assign({}, p, byPath.get(p.path) || {}));
+    spec = Object.assign(s, { panels });
+    buildItems(); syncControls(); draw(); save();
+    if (missing) alert(`Loaded. ${missing} panel(s) of this page are not in the file and kept their place.`);
+  } catch (err) { alert("Could not load " + f.name + ": " + err.message); }
+  e.target.value = "";
+};
+
+// ------------------------------------------------------------------ start
+(function start() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORE) || "null");
+    if (stored && stored.panels && stored.panels.length === spec.panels.length && stored.panels.every((p, i) => p.path === spec.panels[i].path)) spec = withDefaults(stored);
+  } catch (e) { /* ignore broken or blocked storage */ }
+  if (spec.panels.some(p => p.x_mm == null || p.w_mm == null)) autoLayout();
+  buildPage(); buildItems(); syncControls(); draw();
+  new ResizeObserver(() => draw()).observe($("stage"));
+})();
+</script>
+</body>
+</html>

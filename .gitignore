@@ -18,6 +18,9 @@ venv/
 
 # quattropak outputs (contain tissue images)
 *_composer.html
+*_assembly.html
+assembly.html
+*_layout.html
 *_panels/
 *.spec.json
 *_legend.txt
