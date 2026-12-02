@@ -19,7 +19,7 @@ from . import __version__
 from .cells import (Mask, cmap_lut, column_kinds, load_tables, resize_labels, xy_columns)
 from .geometry import geometry_bbox, pick_geojson, polygon_mask, polygon_rings
 from .image import area_resize, auto_range, channel_stats, default_color, open_image
-from .spec import CMAPS, DEFAULTS, normalize, store_path
+from .spec import ARROW_COLORS, CMAPS, DEFAULTS, normalize, store_path
 
 log = logging.getLogger("quattropak")
 
@@ -235,7 +235,7 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
         "image": {"name": Path(image_path).name, **img.describe()},
         "bbox": bbox, "preview": {"w": pw, "h": ph}, "rings": rings,
         "stats": stats, "auto": autos, "chunks": chunks, "detail": detail, "cells": cells_meta,
-        "cmaps": cmaps, "defaults": DEFAULTS, "spec": spec,
+        "cmaps": cmaps, "defaults": DEFAULTS, "arrow_colors": list(ARROW_COLORS), "spec": spec,
     }
     tpl = resources.files("quattropak").joinpath("composer/composer.html").read_text(encoding="utf-8")
     title = f"quattropak · {Path(image_path).name}" + (f" · {region.get('name')}" if region.get("name") else "")

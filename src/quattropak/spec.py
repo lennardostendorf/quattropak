@@ -21,13 +21,18 @@ SPEC_VERSION = 1
 DEFAULTS = {
     "region": {"type": "full", "blank_outside": True, "outline": False, "outline_color": "#ffffff", "outline_width_pt": 0.75},
     "view": {"rotate": 0, "flip": False},
-    "panels": {"singles": "none", "singles_columns": 0, "singles_color": "channel", "singles_names": True},
+    "panels": {"singles": "none", "singles_columns": 0, "singles_color": "channel", "singles_names": True,
+               "singles_view": "main", "singles_merged": True},
     "labels": {"position": "right"},
     "scalebar": {"show": True, "length_um": 0, "position": "bottom-right", "color": "#ffffff", "thickness_pt": 2.0,
                  "text": True, "singles": False},
     "inset": None,
     "inset_defaults": {"placement": "side", "size": 0.38, "box_color": "#ffffff", "box_width_pt": 1.0,
                        "connectors": True, "scalebar_um": 0},
+    "arrows": None,
+    "arrows_defaults": {"items": [], "groups": [{"label": "", "color": "#ffffff"}], "shape": "head", "size_pt": 6.0,
+                        "angle": 135, "outline_color": "#000000", "outline_pt": 0.5, "main": False, "singles": True,
+                        "legend": True},
     "cells": None,
     "cells_defaults": {"color_by": "none", "column": None, "style": "outline", "palette": {}, "cmap": "viridis",
                        "vmin": None, "vmax": None, "outline_color": "#ffffff", "outline_width_pt": 0.35,
@@ -39,6 +44,9 @@ DEFAULTS = {
 }
 
 SINGLES = ("none", "right", "below")
+SINGLES_VIEW = ("main", "inset")
+ARROW_SHAPES = ("head", "arrow")
+ARROW_COLORS = ("#ffffff", "#ffb000", "#56b4e9", "#ff6ec7", "#00e0a0", "#ff5a36")
 LABELS = ("right", "left", "overlay", "none")
 CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 COLOR_BY = ("none", "cluster", "marker")
@@ -96,6 +104,29 @@ def normalize(spec: dict) -> dict:
             raise ValueError("cells: dots need a cell table with x/y columns")
     else:
         s["cells"] = None
+    if s.get("arrows"):
+        s["arrows"] = _merge(DEFAULTS["arrows_defaults"], s["arrows"])
+        a = s["arrows"]
+        if a["shape"] not in ARROW_SHAPES:
+            raise ValueError(f"arrows.shape must be one of {ARROW_SHAPES}")
+        if not a["groups"]:
+            raise ValueError("arrows.groups needs at least one group")
+        for i, g in enumerate(a["groups"]):
+            g.setdefault("label", "")
+            g.setdefault("color", ARROW_COLORS[i % len(ARROW_COLORS)])
+        for it in a["items"]:
+            if not all(isinstance(it.get(k), (int, float)) for k in ("x", "y")):
+                raise ValueError("every arrow needs x and y (image pixels)")
+            it.setdefault("group", 0)
+            it.setdefault("angle", a["angle"])
+            if not 0 <= int(it["group"]) < len(a["groups"]):
+                raise ValueError(f"arrow group {it['group']} does not exist (arrows.groups has {len(a['groups'])})")
+    else:
+        s["arrows"] = None
+    if s["panels"]["singles_view"] not in SINGLES_VIEW:
+        raise ValueError(f"panels.singles_view must be one of {SINGLES_VIEW}")
+    if s["scalebar"]["singles"] not in (True, False, "first"):
+        raise ValueError("scalebar.singles must be true, false or \"first\"")
     if s["panels"]["singles"] not in SINGLES:
         raise ValueError(f"panels.singles must be one of {SINGLES}")
     if s["labels"]["position"] not in LABELS:
@@ -109,7 +140,8 @@ def normalize(spec: dict) -> dict:
     chans = s.get("channels") or []
     if not chans and not (s["cells"] and not s["cells"]["show_image"]):
         raise ValueError("spec.channels is empty: choose at least one channel")
-    for ch in chans:
+    s["extra_channels"] = s.get("extra_channels") or []
+    for ch in chans + s["extra_channels"]:
         ch.setdefault("label", ch["name"])
         ch.setdefault("gamma", 1.0)
         if float(ch["max"]) <= float(ch["min"]):
@@ -122,6 +154,23 @@ def normalize(spec: dict) -> dict:
         raise ValueError(f"unknown output formats {bad} (pdf, svg, png, tiff)")
     s["spec_version"] = SPEC_VERSION
     return s
+
+
+def singles_list(spec: dict) -> list[tuple[dict, bool]]:
+    """The single-channel panels in order, as (channel, grey): the merged channels (unless
+    panels.singles_merged is false), then the grey-only extra channels."""
+    gray = spec["panels"]["singles_color"] == "gray"
+    out = [(c, gray) for c in spec["channels"]] if spec["panels"]["singles_merged"] else []
+    return out + [(c, True) for c in spec.get("extra_channels") or []]
+
+
+def arrow_legend(spec: dict) -> list[tuple[str, str]]:
+    """(label, colour) of the arrow groups shown in the legend: labelled groups with arrows."""
+    a = spec.get("arrows")
+    if not a or not a["legend"]:
+        return []
+    used = {int(it["group"]) for it in a["items"]}
+    return [(g["label"], g["color"]) for i, g in enumerate(a["groups"]) if i in used and str(g["label"]).strip()]
 
 
 def load_spec(path) -> dict:

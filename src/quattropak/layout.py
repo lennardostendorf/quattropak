@@ -6,7 +6,8 @@ Top row, left to right: [side column if left] main [inset if beside] [cells pane
 [side column if right] [single-channel grid if right]. All panels in the top row share one
 height, chosen so the row fills the figure width. Single-channel panels "below" form a grid
 under the top row across the full width. The side column holds the channel names and the
-cell legend (categories or colour bar).
+cell legend (categories or colour bar), then the arrow legend. Single-channel panels show the
+main view or the inset (`info["singles_aspect"]`).
 """
 from __future__ import annotations
 
@@ -60,8 +61,9 @@ def singles_grid(n: int, where: str, cols: int = 0):
 
 def layout(spec: dict, info: dict) -> dict:
     """info: aspect (h/w of the main view), inset_aspect, labels (texts of the shown channels),
-    singles (number of single-channel panels), legend: None or {kind: cluster|marker,
-    title, entries: [text], ticks: [text, text]}."""
+    singles (number of single-channel panels), singles_aspect (h/w of their view, default
+    aspect), legend: None or {kind: cluster|marker, title, entries: [text], ticks: [text, text]},
+    arrow_legend: [text] (labels of the arrow groups)."""
     st = spec["style"]
     W = float(spec["output"]["width_mm"])
     g = float(st["gap_mm"])
@@ -79,6 +81,9 @@ def layout(spec: dict, info: dict) -> dict:
     cells_sep = bool(cells) and cells["panel"] == "separate"
     singles_where = spec["panels"]["singles"]
     n_s = int(info.get("singles") or 0) if singles_where != "none" else 0
+    a_s = float(info.get("singles_aspect") or a)
+    arrows = list(info.get("arrow_legend") or [])
+    ga = 0.9 * fmm  # arrow legend glyph
 
     # side column width
     side_lines = labels if labels_pos in ("left", "right") else []
@@ -90,6 +95,8 @@ def layout(spec: dict, info: dict) -> dict:
             cw = max([cw] + [sw_ + 0.5 * fmm + text_w(e, fmm) for e in legend["entries"]])
         else:
             cw = max([cw] + [1.0 * fmm + 0.5 * fmm + text_w(t, fmm) for t in legend["ticks"]])
+    if arrows:
+        cw = max([cw] + [ga + 0.5 * fmm + text_w(t, fmm) for t in arrows])
     has_side = cw > 0
     side_where = labels_pos if labels_pos in ("left", "right") else "right"
     S = cw + 2 * pad if has_side else 0.0
@@ -106,8 +113,8 @@ def layout(spec: dict, info: dict) -> dict:
         n_items += 1
     c_s, r_s = singles_grid(n_s, singles_where, spec["panels"].get("singles_columns", 0))
     if n_s and singles_where == "right":
-        k += c_s / (a * r_s)
-        const += (c_s - 1) * g - c_s * (r_s - 1) * g / (a * r_s)
+        k += c_s / (a_s * r_s)
+        const += (c_s - 1) * g - c_s * (r_s - 1) * g / (a_s * r_s)
         n_items += 1
     const += (n_items - 1) * g
     Hm = (W - const) / k
@@ -115,7 +122,7 @@ def layout(spec: dict, info: dict) -> dict:
         raise ValueError(f"output.width_mm = {W:g} is too small for this layout")
 
     out = {"W": W, "font_mm": fmm, "line_mm": lh, "gap": g, "main": None, "inset": None, "cells": None,
-           "side": None, "singles": [], "labels": [], "legend": None}
+           "side": None, "singles": [], "labels": [], "legend": None, "arrow_legend": []}
     x = 0.0
 
     def put(w):
@@ -136,13 +143,13 @@ def layout(spec: dict, info: dict) -> dict:
     H = Hm
     if n_s and singles_where == "right":
         ch = (Hm - (r_s - 1) * g) / r_s
-        cwid = ch / a
+        cwid = ch / a_s
         for i in range(n_s):
             r, c = divmod(i, c_s)
             out["singles"].append([x + c * (cwid + g), r * (ch + g), cwid, ch])
     elif n_s:
         cwid = (W - (c_s - 1) * g) / c_s
-        ch = cwid * a
+        ch = cwid * a_s
         for i in range(n_s):
             r, c = divmod(i, c_s)
             out["singles"].append([c * (cwid + g), Hm + g + r * (ch + g), cwid, ch])
@@ -186,7 +193,14 @@ def layout(spec: dict, info: dict) -> dict:
                 lg["ticks"] = [[sx + 1.5 * fmm, y], [sx + 1.5 * fmm, y + bh]]
                 y += bh + fmm
             out["legend"] = lg
-        out["side"][3] = max(Hm, y + pad - (lh if side_lines and not legend else 0))
+        if arrows:
+            if legend:
+                y += 0.5 * lh
+            for i, t in enumerate(arrows):
+                yy = y + i * lh
+                out["arrow_legend"].append({"glyph": [sx, yy + 0.05 * fmm, ga, ga], "text": [sx + ga + 0.5 * fmm, yy]})
+            y += len(arrows) * lh
+        out["side"][3] = max(Hm, y + pad - (lh if side_lines and not legend and not arrows else 0))
         H = max(H, out["side"][3])
     out["H"] = H
     return out
@@ -203,6 +217,23 @@ def scalebar_geom(panel, view_w_um: float, length_um: float, sb: dict, font_mm: 
     by = y + h - m - th if pos.startswith("bottom") else y + m + (font_mm * 1.15 if sb.get("text") else 0)
     text = [bx + bl / 2, by - 0.15 * font_mm - font_mm] if sb.get("text") else None
     return [bx, by, bl, th], text
+
+
+def arrow_points(tip, angle_deg: float, size_mm: float, shape: str = "head") -> list[list[float]]:
+    """Outline of an arrow in mm whose tip is at `tip` and which points along angle_deg
+    (on the page: 0 = right, 90 = down, 135 = down-left). size_mm is its whole length.
+    "head" is a slim notched arrowhead; "arrow" adds a short shaft."""
+    t = math.radians(float(angle_deg))
+    dx, dy = math.cos(t), math.sin(t)
+    L = float(size_mm)
+
+    def P(back, side):
+        return [tip[0] - back * dx - side * dy, tip[1] - back * dy + side * dx]
+
+    if shape == "arrow":
+        h, w, sh = 0.45 * L, 0.26 * L, 0.07 * L
+        return [P(0, 0), P(h, w), P(0.8 * h, sh), P(L, sh), P(L, -sh), P(0.8 * h, -sh), P(h, -w)]
+    return [P(0, 0), P(L, 0.36 * L), P(0.72 * L, 0), P(L, -0.36 * L)]
 
 
 def um_text(v: float) -> str:

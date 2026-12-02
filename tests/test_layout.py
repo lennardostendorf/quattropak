@@ -11,7 +11,7 @@ import pytest
 
 from quattropak.cells import boundaries, draw_cells
 from quattropak.geometry import View
-from quattropak.layout import fmt, layout, nice_length, scalebar_geom
+from quattropak.layout import arrow_points, fmt, layout, nice_length, scalebar_geom
 from quattropak.render import composite
 from quattropak.spec import normalize
 
@@ -39,7 +39,15 @@ CASES = [
     (spec(labels={"position": "none"}, style={"gap_mm": 2, "font_size_pt": 9}),
      {"aspect": 1.4, "labels": ["x"], "singles": 1,
       "legend": {"kind": "marker", "title": "CD3:cell:mean", "ticks": ["20227", "0"]}}),
+    (spec(inset={"bbox_px": [0, 0, 10, 20]}, panels={"singles": "right", "singles_view": "inset"}),
+     {"aspect": 0.8, "inset_aspect": 2.0, "singles_aspect": 2.0, "labels": ["x", "y"], "singles": 5,
+      "arrow_legend": ["ILC2", "a much longer arrow label"]}),
+    (spec(inset={"bbox_px": [0, 0, 10, 20]}, panels={"singles": "below", "singles_view": "inset", "singles_columns": 4},
+          labels={"position": "none"}),
+     {"aspect": 1.3, "inset_aspect": 0.5, "singles_aspect": 0.5, "labels": ["x"], "singles": 7,
+      "legend": {"kind": "cluster", "title": "population", "entries": ["T", "B"]}, "arrow_legend": ["ILC3"]}),
 ]
+ARROWS = [[(3.0, 4.0), 135, 2.1, "head"], [(0.0, 0.0), 0, 5.0, "arrow"], [(10.5, 2.25), 287, 1.7, "head"]]
 
 
 def test_layout_fills_width():
@@ -83,12 +91,13 @@ def test_javascript_matches_python(tmp_path):
     lut[1] = [1, 0, 0, 1]
     lut[2] = [0, 1, 0, 1]
     cases = [{"spec": s, "info": i} for s, i in CASES]
-    payload = {"cases": cases, "a": a.ravel().tolist(), "b": b.ravel().tolist(), "chans": chans,
+    payload = {"cases": cases, "arrows": ARROWS, "a": a.ravel().tolist(), "b": b.ravel().tolist(), "chans": chans,
                "lab": lab.ravel().tolist(), "lut": lut.ravel().tolist(),
                "fmt": [0, 0.0123, 3.25, 12.0, 99.95, 150.4, -2.5, 1234567.0], "nice": [663, 65, 9, 0.7, 12000]}
     consts = re.search(r"^const PT_MM = .*$", script, re.M).group(0)
     harness = ("const P = " + json.dumps(payload) + ";\n" + consts + "\n" + shared + r"""
 const out = {layouts: P.cases.map(c => layout(c.spec, c.info))};
+out.arrows = P.arrows.map(a => arrowPoints(...a));
 out.fmt = P.fmt.map(fmt); out.nice = P.nice.map(v => niceLength(v));
 out.comp = Array.from(composite([Float32Array.from(P.a), Float32Array.from(P.b)], P.chans, 35, null));
 const views = [];
@@ -121,6 +130,11 @@ console.log(JSON.stringify(out));
         assert json.dumps(pl["legend"] is None) == json.dumps(jl["legend"] is None)
         if pl["legend"]:
             assert np.allclose(pl["legend"]["title"], jl["legend"]["title"])
+        assert len(pl["arrow_legend"]) == len(jl["arrow_legend"])
+        for pe, je in zip(pl["arrow_legend"], jl["arrow_legend"]):
+            assert np.allclose(pe["glyph"] + pe["text"], je["glyph"] + je["text"], atol=1e-9)
+    for args, ja in zip(ARROWS, js["arrows"]):
+        assert np.allclose(arrow_points(*args), ja, atol=1e-12)
     assert js["fmt"] == [fmt(v) for v in payload["fmt"]]
     assert js["nice"] == pytest.approx([nice_length(v) for v in payload["nice"]])
     pc = composite([a, b], chans)

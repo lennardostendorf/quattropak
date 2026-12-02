@@ -65,9 +65,11 @@ Run the commands from your project folder: image paths are written into the spec
 - **Region**: the whole image, or one polygon of a QuPath GeoJSON (*File ▸ Export objects as GeoJSON*). The figure shows the polygon's bounding box. Pixels outside the polygon are blanked (on by default, as in vollmilch), and the outline can be drawn.
 - **Channels**: any number, each with a colour, a black and white point (raw intensities), a gamma (shown value = scaled value^gamma, so gamma < 1 brightens faint signal) and the name printed in the figure. Colours are mixed additively on black. Every panel uses the same display range for a channel. *Auto* sets black 0 and white = 95th percentile of the positive pixels for background-subtracted channels (mostly exact zeros, such as MELC). Other channels get the 1st and 99.5th percentile.
 - **Inset**: drag a box on the main image in the composer, or give `--inset`. Shown beside the image (with connecting lines) or in a corner of it. Its pixels are the image's own: enlarged without smoothing, so the resolution is honest.
-- **Single channels**: one panel per channel, in its colour or in grey, right of the image or below it, with its name.
+- **Single channels**: one panel per channel, in its colour or in grey, right of the image or below it, with its name. They show the whole image or the inset (zoomed-in single channels, as in an ROI row of a multiplex figure).
+- **Grey-only channels**: further channels shown only as grey single panels, not mixed into the coloured image, each with its own display range. Use them to show many markers of the same cells while keeping the merge readable.
+- **Arrows** pointing at cells: placed by clicking on any image panel in the composer and stored in image coordinates, so each arrow appears at the same spot in the inset and in every single panel (and on the whole image, if wanted). Arrows come in groups, each with a colour and an optional legend label (e.g. one colour per cell type); the legend sits in the name column. Slim arrowheads (or arrows with a shaft) of a fixed printed size, with a thin dark edge so they stay visible on bright signal.
 - **Channel names** in their colours, in a column beside the image (black, white or page colour) or on the image.
-- **Scale bar** on the main image, the inset (its own length) and optionally on the single channels. 0 µm picks a round length of about a quarter of the panel.
+- **Scale bar** on the main image, the inset (its own length) and optionally on the single channels (the first panel only, or every panel). 0 µm picks a round length of about a quarter of the panel.
 - **Rotation** by 90° steps and mirroring.
 - **Cells** (cellular mode), from a cell mask and/or cell tables:
   - outlines of every cell,
@@ -123,10 +125,12 @@ A JSON file; see [`examples/figure.json`](examples/figure.json) for a complete o
 | `region` | `type`: `full`, `bbox` (`bbox_px` = `[x0, y0, x1, y1]`) or `polygon` (`geometry` = GeoJSON, stored in the spec); `blank_outside`, `outline`, `outline_color`, `outline_width_pt` |
 | `view` | `rotate` 0/90/180/270 (clockwise), `flip` |
 | `channels` | list of `{name, label, color, min, max, gamma}`, in figure order |
-| `panels` | `singles`: `none`/`right`/`below`; `singles_columns` (0 = auto); `singles_color`: `channel`/`gray`; `singles_names` |
+| `extra_channels` | list of `{name, label, min, max, gamma}`: shown only as grey single panels, after the coloured channels' panels |
+| `panels` | `singles`: `none`/`right`/`below`; `singles_view`: `main`/`inset`; `singles_merged` (panels for the coloured channels too); `singles_columns` (0 = auto); `singles_color`: `channel`/`gray`; `singles_names` |
 | `labels` | `position`: `right`/`left`/`overlay`/`none` |
-| `scalebar` | `show`, `length_um` (0 = auto), `position` (corner), `color`, `thickness_pt`, `text`, `singles` |
+| `scalebar` | `show`, `length_um` (0 = auto), `position` (corner), `color`, `thickness_pt`, `text`, `singles`: `false`/`"first"`/`true` |
 | `inset` | `null` or `{bbox_px, placement: side or a corner, size, box_color, box_width_pt, connectors, scalebar_um}` |
+| `arrows` | `null` or `{items: [{x, y, group, angle}], groups: [{label, color}], shape: head/arrow, size_pt, angle, outline_color, outline_pt, main, singles, legend}`. `x`, `y`: the tip, in full-resolution image pixels. `angle`: the direction the arrow points on the page, in degrees clockwise from "right" (135 = down-left); `arrows.angle` is the default for new arrows. Arrows are drawn on the inset and the single panels; on the whole image (and a separate cells panel) when there is no inset or `main` is true. Groups with a label and at least one arrow get a legend entry. |
 | `cells` | `null` or `{mask: {path, offset_px}, tables, id_column, sample, color_by: none/cluster/marker, column, style: fill/outline/dots, palette, cmap, vmin, vmax, alpha, outline_color, outline_width_pt, boundaries, dot_size_pt, show_image, panel: overlay/separate, legend}` |
 | `style` | `background` (page and gaps: `white`/`black`), `side_fill` (name column: `black`/`white`/`none`), `font`, `font_size_pt`, `gap_mm` |
 | `output` | `basename`, `width_mm`, `dpi`, `formats` |
@@ -138,6 +142,8 @@ Paths in `image` and `cells` are file paths; everything else is in the spec itse
 - Preview: every channel of the region, reduced to `--preview-px` (default 1000 px on the long side) and embedded in the HTML. Larger values give a sharper preview and a bigger file: about 2 bytes × pixels × channels before compression, much less for background-subtracted data.
 - Display ranges: drag on a channel's histogram (left handle black, right handle white), use the sliders (square-root scale, for fine control of faint signal), or type values.
 - An inset given with `--inset`, or present in a re-opened spec, is embedded at full resolution. One drawn in the composer is previewed from the reduced image until you save the spec and run `quattropak compose figure.json`.
+- Arrows: *Place arrows*, then click on a cell in any image panel. Drag away from the cell before releasing to aim the arrow (5° steps); a plain click uses the chosen direction. Shift-click an arrow to remove it, *Undo* removes the last one. The radio button in front of a group chooses the group new arrows go into.
+- Channels: *Click to add to* puts a channel into the coloured image or into the grey panels; *→ grey* and *→ colour* move a channel between the two.
 - Settings are kept in the browser between visits (per image and region). *Reset* returns to the starting settings, *Load spec…* applies a saved spec to the same image.
 - The preview places panels, text and lines with the same arithmetic as the renderer, and the same colour mixing (tests compare the two). Text widths are estimated, so the exact position of long labels may differ slightly.
 
