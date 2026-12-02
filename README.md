@@ -9,7 +9,7 @@ Publication-ready figures from multiplex histology images, made reproducible. A 
 3. `quattropak render figure.json` builds the figure from the full-resolution image as PDF, SVG, PNG or TIFF. The same spec always gives the same figure: keep it with the figure, put it in the paper's repository, or change one value and render again.
 4. Optionally, `quattropak assemble` arranges finished panels (these figures, plots from R or Python, any PNG, TIFF, JPG or PDF) into one whole figure, in the same way: an HTML page to arrange them, a saved layout, and `quattropak render` (see [Assembling a whole figure](#assembling-a-whole-figure)).
 
-**Status: alpha (0.1.0).** Please report problems and suggestions as GitHub issues.
+**Status: alpha (0.2.0).** Please report problems and suggestions as GitHub issues.
 
 ## Install
 
