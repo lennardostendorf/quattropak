@@ -49,10 +49,15 @@ def test_labels_and_validation():
     s = {"kind": "assembly", "panels": [{"path": "x.png", "x_mm": 1, "y_mm": 2, "w_mm": 30, "label": "A"}]}
     n = normalize(s)
     assert n["page"]["width_mm"] == DEFAULTS["page"]["width_mm"] and n["labels"]["style"] == "A"
-    x, y = label_box(n["panels"][0], n["labels"])
-    assert x == 1 and y == pytest.approx(2 - 10 * 25.4 / 72 * 1.15)
+    em = 10 * 25.4 / 72
+    x, y = label_box(n["panels"][0], n["labels"])  # default: above and a little left of the panel
+    assert x == pytest.approx(1 - 0.6 * em) and y == pytest.approx(2 - 1.15 * em)
+    x, y = label_box(n["panels"][0], {**n["labels"], "position": "above"})
+    assert x == 1 and y == pytest.approx(2 - 1.15 * em)
+    x, y = label_box(n["panels"][0], {**n["labels"], "position": "inside", "offset_mm": [0.5, 0.25]})
+    assert (x, y) == (1.5, 2.25)
     for bad in ({"kind": "figure"}, {**s, "panels": []}, {**s, "panels": [{"path": "x.png", "x_mm": 0, "y_mm": 0}]},
-                {**s, "output": {"formats": ["jpg"]}}):
+                {**s, "output": {"formats": ["jpg"]}}, {**s, "labels": {"position": "left"}}):
         with pytest.raises(ValueError):
             normalize(bad)
 
@@ -138,9 +143,11 @@ TEST = r"""
 const out = {};
 const R = () => rectsOf().map(r => [r.x, r.y, r.w, r.h]);
 // 1. start: rows fill the page width with exact gaps
-out.start = R(); out.lab = labelSpace(spec);
+out.start = R(); out.lab = labelSpace(spec); out.hang = labelHang(spec);
+out.boxes = ["corner", "above", "inside"].map(pos => labelBox(spec.panels[1], Object.assign(clone(spec.labels), { position: pos, offset_mm: [0.3, -0.2] })));
+out.boxPanel = clone(spec.panels[1]); out.labels = clone(spec.labels);
 // 2. drag panel 2 so its left edge lands 1 mm right of "one gap after panel 0": snaps to the gap
-spec.panels.forEach((p, i) => Object.assign(p, { x_mm: [0, 100, 0][i], y_mm: [10, 10, 80][i] }));
+spec.panels.forEach((p, i) => Object.assign(p, { x_mm: [0, 130, 0][i], y_mm: [10, 10, 80][i] }));
 const r0 = rectsOf()[0], k0 = k; out.start_A_w = r0.w;
 startDrag({ preventDefault() {}, stopPropagation() {}, clientX: 5 * k0, clientY: 85 * k0 }, 2, false);
 const target = r0.x + r0.w + spec.gap_mm + 1, dy = 10 - 80 + 0.4;
@@ -181,15 +188,19 @@ def test_assembler_runs(panels, tmp_path):
     asp = [read_source(p).aspect for p in panels]
 
     # start: proportions kept; rows (not taller than the 60 mm target) span the page width
-    # (180 mm, no margin) with 4 mm gaps; the first row leaves room for the letters above it
+    # (180 mm, no margin) with 4 mm gaps; room is left for the letters above the first row
+    # and left of the first panel of every row (they hang out to the top left)
     rows = {}
     for (x, y, w, h), a in zip(r["start"], asp):
         assert h == pytest.approx(w * a)
         rows.setdefault(round(y, 6), []).append((x, w, h))
     assert min(rows) == pytest.approx(r["lab"]) and r["lab"] > 0
+    assert r["hang"] == pytest.approx(0.6 * 10 * 25.4 / 72)
+    for pos, box in zip(("corner", "above", "inside"), r["boxes"]):
+        assert box == pytest.approx(list(label_box(r["boxPanel"], {**r["labels"], "position": pos, "offset_mm": [0.3, -0.2]})))
     for row in rows.values():
         row.sort()
-        assert row[0][0] == pytest.approx(0)
+        assert row[0][0] == pytest.approx(r["hang"])
         if row[0][2] < 60 - 1e-6:
             assert row[-1][0] + row[-1][1] == pytest.approx(180)
         for (xa, wa, _), (xb, _, _) in zip(row, row[1:]):
