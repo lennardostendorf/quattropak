@@ -100,6 +100,15 @@ const scen = [
   ["cells dots", (s) => { s.cells.color_by = "cluster"; s.cells.column = "cluster"; s.cells.style = "dots"; s.view.flip = true; }],
   ["no channels, cells only", (s) => { s.channels = []; s.cells.show_image = false; s.cells.color_by = "none"; }],
   ["region not blanked", (s) => { s.region.blank_outside = false; s.cells.color_by = "cluster"; s.cells.column = "cluster"; }],
+  ["arrows, grey extra, singles of the inset", (s) => {
+    s.extra_channels = [{ name: "Ki67", label: "Ki67", min: 0, max: 50000, gamma: 1 }];
+    s.panels.singles = "below"; s.panels.singles_view = "inset"; s.scalebar.singles = "first"; s.view.rotate = 90;
+    s.arrows = merge(M.defaults.arrows_defaults, { items: [{ x: 120, y: 130, group: 1, angle: 135 }, { x: 10, y: 10, group: 0, angle: 0 }],
+      groups: [{ label: "", color: "#ffffff" }, { label: "T cells", color: "#ff0000" }], shape: "arrow" }); }],
+  ["arrows on the whole image, no inset, singles right", (s) => {
+    s.inset = null; s.panels.singles = "right"; s.panels.singles_merged = false;
+    s.extra_channels = [{ name: "Ki67", label: "Ki67", min: 0, max: 50000, gamma: 1 }];
+    s.arrows = merge(M.defaults.arrows_defaults, { items: [{ x: 200, y: 150, group: 0, angle: 45 }] }); }],
 ];
 for (const [name, f] of scen) {
   try {
@@ -121,7 +130,21 @@ await new Promise((r) => setTimeout(r, 100));
 out.vrange = [spec.cells.vmin, spec.cells.vmax];
 spec.cells.vmin = null; spec.cells.vmax = null;
 out.legendMarker = legendInfo();
-// 4. colour set buttons
+// 4. arrows: a click on a single panel of the inset lands at the same image point; shift-click removes it
+spec = clone(BASE); spec.cells = null; spec.panels.singles = "below"; spec.panels.singles_view = "inset";
+spec.extra_channels = [{ name: "Ki67", label: "Ki67", min: 0, max: 50000, gamma: 1 }];
+await drawAll();
+out.nSingles = lastLay.singles.length;
+const r0 = lastLay.singles[2], centre = [r0[0] + r0[2] / 2, r0[1] + r0[3] / 2];
+const hit = figToImage(centre);
+addArrow(hit.p, null);
+await drawAll();
+out.arrow = clone(spec.arrows.items);
+out.removed = removeArrowNear(centre) && spec.arrows.items.length === 0;
+// moving a channel between the coloured image and the grey panels
+spec.extra_channels = []; $("addTo").value = "extra"; addChannel("Ki67");
+out.extraNames = spec.extra_channels.map((c) => c.name);
+// 5. colour set buttons
 spec = clone(BASE); $("bCYM").onclick(); out.cym = spec.channels.map((c) => c.color);
 $("bRGB").onclick(); out.rgb = spec.channels.map((c) => c.color);
 console.log(JSON.stringify(out));
@@ -153,6 +176,12 @@ def test_composer_runs(data, tmp_path):
     assert r["errors"] == [], "\n".join(r["errors"])
     assert r["cym"] == ["#00ffff", "#ffff00"] and r["rgb"] == ["#ff0000", "#00ff00"]  # two channels shown
     assert "__LOGO_SVG__" not in html and "Quattropak</title>" in html
+    # a click in the middle of a single panel of the inset adds an arrow at the inset's centre
+    assert r["nSingles"] == 3  # DAPI, CD3 and the grey Ki67
+    a = r["arrow"]
+    assert len(a) == 1 and a[0]["group"] == 0 and a[0]["angle"] == 135
+    assert abs(a[0]["x"] - 140) < 0.11 and abs(a[0]["y"] - 130) < 0.11
+    assert r["removed"] and r["extraNames"] == ["Ki67"]
 
     # main panel = Python composite of the same preview data, rotated 90 and mirrored
     ch = _chunks(html)

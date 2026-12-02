@@ -53,6 +53,11 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
 #status{font-size:12px;color:var(--muted);min-height:17px;margin:6px 2px 0;font-variant-numeric:tabular-nums}
 #sizeinfo{font-size:12px;margin:4px 2px}
 .warn{font-size:12px;color:var(--warn);margin:3px 2px}
+.grp{display:grid;grid-template-columns:18px 30px 1fr 22px 24px;gap:3px 5px;align-items:center;margin:3px 0;padding:2px 3px;border-radius:5px}
+.grp.cur{background:var(--acc2)}
+.grp input[type=text]{width:100%}
+.chan.extra{background:#f7f8fa}
+.chan .grey{display:inline-block;width:28px;height:22px;border:1px solid var(--line);border-radius:4px;background:linear-gradient(90deg,#000,#fff)}
 .pal{display:grid;grid-template-columns:18px 30px 1fr;gap:3px 6px;align-items:center;max-height:260px;overflow:auto;margin:4px 0}
 #loading{position:fixed;inset:0;background:rgba(238,240,242,.96);display:flex;align-items:center;justify-content:center;font-size:15px;z-index:10}
 .hidden{display:none!important}
@@ -72,7 +77,7 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
   <button id="bSave" class="primary" title="Download the spec; render it with quattropak render">Save figure.json</button>
 </header>
 <div id="intro">
-  <p>Choose channels and colours on the left and the figure layout on the right; the preview shows the figure at its printed proportions. <b>Draw inset</b>, then drag a box on the main image for a zoomed-in inset. The preview uses a reduced copy of the image: <b>Save figure.json</b>, then <code>quattropak render figure.json</code> builds the figure at full resolution (PDF, SVG, PNG, TIFF). Keep the JSON with the figure: it rebuilds it exactly.</p>
+  <p>Choose channels and colours on the left and the figure layout on the right; the preview shows the figure at its printed proportions. <b>Draw inset</b>, then drag a box on the main image for a zoomed-in inset. <b>Place arrows</b>, then click on any image panel: each arrow appears at the same spot in the inset and in every single-channel panel. The preview uses a reduced copy of the image: <b>Save figure.json</b>, then <code>quattropak render figure.json</code> builds the figure at full resolution (PDF, SVG, PNG, TIFF). Keep the JSON with the figure: it rebuilds it exactly.</p>
 </div>
 <div id="app">
   <aside id="left">
@@ -81,8 +86,11 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
       <button class="mini" id="bRGB" title="first three channels, in order: red, green, blue">Red · Green · Blue</button>
       <button class="mini" id="bCYM" title="first three channels, in order: cyan, yellow, magenta">Cyan · Yellow · Magenta</button></div>
     <div id="chans"></div>
-    <div class="row"><input type="text" id="filter" placeholder="filter channels" style="flex:1"></div>
-    <div class="small">Click to add:</div>
+    <h2 style="margin-top:12px">Grey panels only</h2>
+    <div class="small">Shown as grey single-channel panels, not mixed into the coloured image.</div>
+    <div id="extras"></div>
+    <div class="row" style="margin-top:10px"><input type="text" id="filter" placeholder="filter channels" style="flex:1"></div>
+    <div class="row"><span class="small">Click to add to</span><select id="addTo"><option value="merge">the coloured image</option><option value="extra">grey panels only</option></select></div>
     <div id="others"></div>
   </aside>
   <section>
@@ -94,6 +102,8 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
   <aside id="right">
     <details open><summary>Layout</summary>
       <div class="row"><span class="lbl">single channels</span><select data-k="panels.singles"><option value="none">none</option><option value="right">right of the image</option><option value="below">below</option></select></div>
+      <div class="row"><span class="lbl">showing</span><select data-k="panels.singles_view"><option value="main">the whole image</option><option value="inset">the inset</option></select>
+        <label title="also a panel for each channel of the coloured image"><input type="checkbox" data-k="panels.singles_merged">coloured channels</label></div>
       <div class="row"><span class="lbl">columns</span><input type="number" data-k="panels.singles_columns" min="0" step="1" title="0 = automatic"> <span class="small">0 = auto</span></div>
       <div class="row"><span class="lbl">colour</span><select data-k="panels.singles_color"><option value="channel">channel colour</option><option value="gray">grey</option></select>
         <label><input type="checkbox" data-k="panels.singles_names">names</label></div>
@@ -107,7 +117,8 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
       <div class="row"><label><input type="checkbox" data-k="scalebar.show">show</label><input type="number" data-k="scalebar.length_um" min="0" step="10" style="width:66px"><span class="small">µm (0 = auto)</span></div>
       <div class="row"><span class="lbl">position</span><select data-k="scalebar.position"><option>bottom-right</option><option>bottom-left</option><option>top-right</option><option>top-left</option></select><input type="color" data-k="scalebar.color"></div>
       <div class="row"><span class="lbl">thickness</span><input type="number" data-k="scalebar.thickness_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span>
-        <label><input type="checkbox" data-k="scalebar.text">length</label><label><input type="checkbox" data-k="scalebar.singles">on singles</label></div>
+        <label><input type="checkbox" data-k="scalebar.text">length</label></div>
+      <div class="row"><span class="lbl">on singles</span><select data-k="scalebar.singles" data-json="1"><option value="false">none</option><option value="&quot;first&quot;">first panel only</option><option value="true">every panel</option></select></div>
     </details>
     <details open><summary>Inset</summary>
       <div class="row"><button id="bDraw">Draw inset</button><button id="bClear">Remove</button><span class="small" id="insetInfo"></span></div>
@@ -117,6 +128,17 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
         <div class="row"><span class="lbl">box</span><input type="color" data-k="inset.box_color"><input type="number" data-k="inset.box_width_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span><label><input type="checkbox" data-k="inset.connectors">lines</label></div>
         <div class="row"><span class="lbl">scale bar</span><input type="number" data-k="inset.scalebar_um" min="0" step="5" style="width:66px"><span class="small">µm (0 = auto)</span></div>
       </div>
+    </details>
+    <details open><summary>Arrows</summary>
+      <div class="row"><button id="bArrow">Place arrows</button><button class="mini" id="bArrowUndo" title="remove the last arrow">Undo</button><button class="mini" id="bArrowClear">Remove all</button><span class="small" id="arrowInfo"></span></div>
+      <div class="small">Click on a cell in any image panel. Drag away from the cell to aim the arrow; shift-click an arrow to remove it.</div>
+      <div id="groups"></div>
+      <div class="row"><button class="mini" id="bGroupAdd" title="another colour, e.g. for a second cell type">+ group</button><span class="small">labelled groups get a legend entry</span></div>
+      <div class="row"><span class="lbl">direction</span><select data-k="arrows.angle" data-num="1"><option value="135">↙</option><option value="45">↘</option><option value="225">↖</option><option value="315">↗</option><option value="180">←</option><option value="0">→</option><option value="270">↑</option><option value="90">↓</option></select>
+        <button class="mini" id="bArrowDirAll" title="point every arrow this way">apply to all</button></div>
+      <div class="row"><span class="lbl">shape</span><select data-k="arrows.shape"><option value="head">arrowhead</option><option value="arrow">arrow</option></select><input type="number" data-k="arrows.size_pt" min="2" step="0.5" style="width:58px"><span class="small">pt long</span></div>
+      <div class="row"><span class="lbl">edge</span><input type="color" data-k="arrows.outline_color"><input type="number" data-k="arrows.outline_pt" min="0" step="0.1" style="width:58px"><span class="small">pt (0 = none)</span></div>
+      <div class="row"><label><input type="checkbox" data-k="arrows.singles">on single channels</label><label title="with an inset, arrows are drawn on it and on the singles; tick to show them on the whole image as well"><input type="checkbox" data-k="arrows.main" id="arrowMain">on the whole image</label><label><input type="checkbox" data-k="arrows.legend">legend</label></div>
     </details>
     <details open><summary>Region and orientation</summary>
       <div class="row"><span class="lbl">rotate</span><select data-k="view.rotate" data-num="1"><option value="0">0°</option><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">90° anticlockwise</option></select>
@@ -184,8 +206,11 @@ function withDefaults(s) {
   for (const k of ["region", "view", "panels", "labels", "scalebar", "style", "output"]) s[k] = merge(D[k], s[k]);
   s.inset = s.inset ? merge(D.inset_defaults, s.inset) : null;
   s.cells = s.cells ? merge(D.cells_defaults, s.cells) : null;
-  for (const c of s.channels || []) { if (c.label == null) c.label = c.name; if (c.gamma == null) c.gamma = 1; }
+  s.arrows = s.arrows ? merge(D.arrows_defaults, s.arrows) : null;
+  if (s.arrows) for (const it of s.arrows.items) { if (it.group == null) it.group = 0; if (it.angle == null) it.angle = s.arrows.angle; }
   s.channels = s.channels || [];
+  s.extra_channels = s.extra_channels || [];
+  for (const c of s.channels.concat(s.extra_channels)) { if (c.label == null) c.label = c.name; if (c.gamma == null) c.gamma = 1; }
   return s;
 }
 const BASE = withDefaults(M.spec);
@@ -243,6 +268,7 @@ function layout(s, info) {
   const inset = s.inset, sideInset = !!inset && inset.placement === "side", ai = info.inset_aspect || 1;
   const cellsSep = !!s.cells && s.cells.panel === "separate";
   const sw = s.panels.singles, nS = sw !== "none" ? (info.singles || 0) : 0;
+  const aS = info.singles_aspect || a, arrows = info.arrow_legend || [], ga = 0.9 * fmm;
   const sideLines = (labelsPos === "left" || labelsPos === "right") ? labels : [];
   let cw = Math.max(0, ...sideLines.map(t => textW(t, fmm)));
   const sw_ = 0.8 * fmm;
@@ -251,17 +277,18 @@ function layout(s, info) {
     if (legend.kind === "cluster") cw = Math.max(cw, ...legend.entries.map(e => sw_ + 0.5 * fmm + textW(e, fmm)));
     else cw = Math.max(cw, ...legend.ticks.map(t => 1.0 * fmm + 0.5 * fmm + textW(t, fmm)));
   }
+  if (arrows.length) cw = Math.max(cw, ...arrows.map(t => ga + 0.5 * fmm + textW(t, fmm)));
   const hasSide = cw > 0, sideWhere = (labelsPos === "left" || labelsPos === "right") ? labelsPos : "right";
   const S = hasSide ? cw + 2 * pad : 0;
   let k = 1 / a, cst = S, nItems = 1 + (hasSide ? 1 : 0);
   if (sideInset) { k += 1 / ai; nItems++; }
   if (cellsSep) { k += 1 / a; nItems++; }
   const [cS, rS] = singlesGrid(nS, sw, s.panels.singles_columns);
-  if (nS && sw === "right") { k += cS / (a * rS); cst += (cS - 1) * g - cS * (rS - 1) * g / (a * rS); nItems++; }
+  if (nS && sw === "right") { k += cS / (aS * rS); cst += (cS - 1) * g - cS * (rS - 1) * g / (aS * rS); nItems++; }
   cst += (nItems - 1) * g;
   const Hm = (W - cst) / k;
   if (Hm <= 1) throw new Error("the figure width is too small for this layout");
-  const out = { W, font_mm: fmm, line_mm: lh, gap: g, main: null, inset: null, cells: null, side: null, singles: [], labels: [], legend: null };
+  const out = { W, font_mm: fmm, line_mm: lh, gap: g, main: null, inset: null, cells: null, side: null, singles: [], labels: [], legend: null, arrow_legend: [] };
   let x = 0;
   const put = w => { const r = [x, 0, w, Hm]; x += w + g; return r; };
   if (hasSide && sideWhere === "left") out.side = put(S);
@@ -271,10 +298,10 @@ function layout(s, info) {
   if (hasSide && sideWhere === "right") out.side = put(S);
   let H = Hm;
   if (nS && sw === "right") {
-    const ch = (Hm - (rS - 1) * g) / rS, cwid = ch / a;
+    const ch = (Hm - (rS - 1) * g) / rS, cwid = ch / aS;
     for (let i = 0; i < nS; i++) { const r = Math.floor(i / cS), c = i % cS; out.singles.push([x + c * (cwid + g), r * (ch + g), cwid, ch]); }
   } else if (nS) {
-    const cwid = (W - (cS - 1) * g) / cS, ch = cwid * a;
+    const cwid = (W - (cS - 1) * g) / cS, ch = cwid * aS;
     for (let i = 0; i < nS; i++) { const r = Math.floor(i / cS), c = i % cS; out.singles.push([c * (cwid + g), Hm + g + r * (ch + g), cwid, ch]); }
     H = Hm + g + rS * ch + (rS - 1) * g;
   }
@@ -308,7 +335,12 @@ function layout(s, info) {
       }
       out.legend = lg;
     }
-    out.side[3] = Math.max(Hm, y + pad - ((sideLines.length && !legend) ? lh : 0));
+    if (arrows.length) {
+      if (legend) y += 0.5 * lh;
+      arrows.forEach((t, i) => { const yy = y + i * lh; out.arrow_legend.push({ glyph: [sx, yy + 0.05 * fmm, ga, ga], text: [sx + ga + 0.5 * fmm, yy] }); });
+      y += arrows.length * lh;
+    }
+    out.side[3] = Math.max(Hm, y + pad - ((sideLines.length && !legend && !arrows.length) ? lh : 0));
     H = Math.max(H, out.side[3]);
   }
   out.H = H;
@@ -320,6 +352,22 @@ function scalebarGeom(panel, viewWUm, lengthUm, sb, fmm) {
   const by = pos.startsWith("bottom") ? y + h - m - th : y + m + (sb.text ? fmm * 1.15 : 0);
   const text = sb.text ? [bx + bl / 2, by - 0.15 * fmm - fmm] : null;
   return [[bx, by, bl, th], text];
+}
+function arrowPoints(tip, angleDeg, sizeMm, shape) {   // as layout.arrow_points
+  const t = +angleDeg * Math.PI / 180, dx = Math.cos(t), dy = Math.sin(t), L = +sizeMm;
+  const P = (back, side) => [tip[0] - back * dx - side * dy, tip[1] - back * dy + side * dx];
+  if (shape === "arrow") { const h = 0.45 * L, w = 0.26 * L, sh = 0.07 * L; return [P(0, 0), P(h, w), P(0.8 * h, sh), P(L, sh), P(L, -sh), P(0.8 * h, -sh), P(h, -w)]; }
+  return [P(0, 0), P(L, 0.36 * L), P(0.72 * L, 0), P(L, -0.36 * L)];
+}
+function singlesList(s) {   // as spec.singles_list: [[channel, grey]]
+  const gray = s.panels.singles_color === "gray";
+  const out = s.panels.singles_merged ? s.channels.map(c => [c, gray]) : [];
+  return out.concat((s.extra_channels || []).map(c => [c, true]));
+}
+function arrowLegend(s) {   // as spec.arrow_legend: [[label, colour]]
+  const a = s.arrows; if (!a || !a.legend) return [];
+  const used = new Set(a.items.map(it => +it.group));
+  return a.groups.map((g, i) => [g, i]).filter(([g, i]) => used.has(i) && String(g.label).trim()).map(([g]) => [g.label, g.color]);
 }
 class View {
   constructor(w, h, rotate, flip) {
@@ -517,13 +565,16 @@ function cellLut(c) {
 // ------------------------------------------------------------------ drawing
 const fig = $("fig");
 let lastLay = null, mainView = null, drawing = false, dragStart = null, dragNow = null;
+let hits = [];          // image panels on the canvas: {rect, bbox, view}, top-most first
+let arrowMode = false, arrowDrag = null, curGroup = 0;
 let pending = false;
 function schedule() { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; drawAll().catch(e => { console.error(e); warn([String(e.message || e)]); }); }); }
 async function ensure() {
   const keys = [];
-  for (const ch of spec.channels) keys.push("ch:" + chIndex(ch.name));
+  const all = spec.channels.concat(spec.extra_channels || []);
+  for (const ch of all) keys.push("ch:" + chIndex(ch.name));
   if (M.chunks.pmask) keys.push("pmask");
-  if (spec.inset && insetDetail()) { for (const ch of spec.channels) keys.push("in:" + chIndex(ch.name)); if (M.chunks["in:pmask"]) keys.push("in:pmask"); if (M.chunks["in:lab"]) keys.push("in:lab"); }
+  if (spec.inset && insetDetail()) { for (const ch of all) keys.push("in:" + chIndex(ch.name)); if (M.chunks["in:pmask"]) keys.push("in:pmask"); if (M.chunks["in:lab"]) keys.push("in:lab"); }
   if (spec.cells && CM) {
     for (const k of ["lab", "cells:id", "cells:inside", "cells:x", "cells:y"]) if (M.chunks[k]) keys.push(k);
     const col = cellCol(spec.cells.column); if (col) keys.push(col.key);
@@ -557,7 +608,10 @@ async function drawAll() {
     iview = new View(ib[2] - ib[0], ib[3] - ib[1], s.view.rotate, s.view.flip);
   }
   const legend = legendInfo();
-  const info = { aspect: view.vh / view.vw, inset_aspect: iview ? iview.vh / iview.vw : null, labels: chans.map(ch => ch.label), singles: chans.length, legend };
+  const sl = singlesList(s), sIn = !!iview && s.panels.singles_view === "inset", sv = sIn ? iview : view;
+  const A = s.arrows, aLeg = arrowLegend(s);
+  const info = { aspect: view.vh / view.vw, inset_aspect: iview ? iview.vh / iview.vw : null, labels: chans.map(ch => ch.label),
+    singles: sl.length, singles_aspect: sv.vh / sv.vw, legend, arrow_legend: aLeg.map(e => e[0]) };
   let lay;
   try { lay = layout(s, info); } catch (e) { warn([e.message]); return; }
   lastLay = lay;
@@ -578,6 +632,23 @@ async function drawAll() {
   const line = (xs, ys, col, lwPt) => { ctx.strokeStyle = col; ctx.lineWidth = lwPt * PT_MM; ctx.lineJoin = "miter"; ctx.lineCap = "butt"; ctx.beginPath(); xs.forEach((x, i) => i ? ctx.lineTo(x, ys[i]) : ctx.moveTo(x, ys[i])); ctx.stroke(); };
   const image = (rect, cv) => { const [x, y, w, h] = rect; ctx.imageSmoothingEnabled = cv.width > w * k * dpr; ctx.imageSmoothingQuality = "high"; ctx.drawImage(cv, x, y, w, h); };
   const toMM = (rect, v, u, vv) => [rect[0] + u / v.vw * rect[2], rect[1] + vv / v.vh * rect[3]];
+  const polygon = (pts, fill, edge, lwPt) => {
+    ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    if (edge && lwPt > 0) { ctx.strokeStyle = edge; ctx.lineWidth = lwPt * PT_MM; ctx.lineJoin = "round"; ctx.stroke(); }
+  };
+  const arrows = (rect, bbox, v) => {   // arrows whose tips lie in bbox, clipped to the panel
+    if (!A || !A.items.length) return;
+    ctx.save(); ctx.beginPath(); ctx.rect(...rect); ctx.clip();
+    for (const it of A.items) {
+      if (it.x < bbox[0] || it.x > bbox[2] || it.y < bbox[1] || it.y > bbox[3]) continue;
+      const tip = toMM(rect, v, ...v.point(it.x - bbox[0], it.y - bbox[1])), g = A.groups[+it.group] || A.groups[0];
+      polygon(arrowPoints(tip, it.angle, +A.size_pt * PT_MM, A.shape), g.color, A.outline_color, +A.outline_pt);
+    }
+    ctx.restore();
+  };
+  const arrowsOnMain = !!A && (A.main || !s.inset);
+  hits = [];
   const scalebar = (rect, v, lengthUm) => {
     const sb = s.scalebar; if (!sb.show) return null;
     const wUm = v.vw * PX, L = (+lengthUm || 0) || niceLength(wUm);
@@ -618,6 +689,8 @@ async function drawAll() {
   image(lay.main, toCanvas(mainRGB, mv.w, mv.h));
   if (onMain && c.style === "dots") dots(lay.main, M.bbox, view);
   const sbMain = scalebar(lay.main, view, s.scalebar.length_um);
+  if (arrowsOnMain) arrows(lay.main, M.bbox, view);
+  hits.push({ rect: lay.main, bbox: M.bbox, view });
   if (lay.cells) {
     const base = viewArray(c.show_image ? comp : new Float32Array(n * 3), PW, PH, 3, s.view.rotate, s.view.flip);
     const rgbC = Float32Array.from(base.a);
@@ -625,6 +698,8 @@ async function drawAll() {
     image(lay.cells, toCanvas(rgbC, base.w, base.h));
     if (c.style === "dots") dots(lay.cells, M.bbox, view);
     scalebar(lay.cells, view, sbMain);
+    if (arrowsOnMain) arrows(lay.cells, M.bbox, view);
+    hits.unshift({ rect: lay.cells, bbox: M.bbox, view });
   }
   if (s.region.type === "polygon" && s.region.outline) {
     for (const ring of M.rings) {
@@ -632,14 +707,14 @@ async function drawAll() {
       line(pts.map(p => p[0]), pts.map(p => p[1]), s.region.outline_color, +s.region.outline_width_pt);
     }
   }
-  // inset
+  // inset; its data also feeds single-channel panels of the inset
   const warnings = [];
+  let sbInset = null, inPlanes = null, iw = 0, ih = 0, ipm = null, ilab = null;
   if (s.inset) {
     const rect = lay.inset, det = insetDetail();
-    let ip, iw, ih, ipm = null, ilab = null;
     if (det) {
       iw = det.w; ih = det.h;
-      ip = chans.map(ch => cache["in:" + chIndex(ch.name)]);
+      inPlanes = chs => chs.map(ch => cache["in:" + chIndex(ch.name)]);
       ipm = pm ? cache["in:pmask"] : null;
       ilab = cache["in:lab"] || null;
     } else {
@@ -647,18 +722,20 @@ async function drawAll() {
       const x0 = (ib[0] - RX0) * sx, y0 = (ib[1] - RY0) * sy;
       iw = Math.max(1, Math.round((ib[2] - ib[0]) * sx)); ih = Math.max(1, Math.round((ib[3] - ib[1]) * sy));
       const fx = (ib[2] - ib[0]) * sx / iw, fy = (ib[3] - ib[1]) * sy / ih;
-      ip = planes.map(a => cropNearest(a, PW, PH, x0, y0, iw, ih, fx, fy));
+      inPlanes = chs => chs.map(ch => cropNearest(cache["ch:" + chIndex(ch.name)], PW, PH, x0, y0, iw, ih, fx, fy));
       ipm = pm ? cropNearest(pm, PW, PH, x0, y0, iw, ih, fx, fy) : null;
       ilab = lab ? cropNearest(lab, PW, PH, x0, y0, iw, ih, fx, fy) : null;
       if ((ib[2] - ib[0]) > iw * 1.5) warnings.push("The inset preview uses the reduced image; the rendered figure uses full resolution. Run <code>quattropak compose figure.json</code> after saving for a sharp inset preview.");
     }
-    let irgb = chans.length ? composite(ip, chans, iw * ih, ipm) : new Float32Array(iw * ih * 3);
+    let irgb = chans.length ? composite(inPlanes(chans), chans, iw * ih, ipm) : new Float32Array(iw * ih * 3);
     if (onMain && !c.show_image) irgb = new Float32Array(iw * ih * 3);
     const iv = viewArray(irgb, iw, ih, 3, s.view.rotate, s.view.flip), ir = Float32Array.from(iv.a);
     if (onMain && c.style !== "dots" && ilab) { const il = ipm ? ilab.map((v, i) => ipm[i] ? v : 0) : ilab; cellLayer(ir, il, iw, ih, rect); }
     image(rect, toCanvas(ir, iv.w, iv.h));
     if (onMain && c.style === "dots") dots(rect, ib, iview);
-    scalebar(rect, iview, s.inset.scalebar_um);
+    sbInset = scalebar(rect, iview, s.inset.scalebar_um);
+    if (A) arrows(rect, ib, iview);
+    hits.unshift({ rect, bbox: ib, view: iview });
     const [bx0, by0, bx1, by1] = view.rect(ib[0] - RX0, ib[1] - RY0, ib[2] - RX0, ib[3] - RY0);
     const [X0, Y0] = toMM(lay.main, view, bx0, by0), [X1, Y1] = toMM(lay.main, view, bx1, by1);
     const lw = +s.inset.box_width_pt, col = s.inset.box_color;
@@ -668,13 +745,18 @@ async function drawAll() {
     if (s.inset.connectors && s.inset.placement === "side") { line([X1, ix], [Y0, iy], col, lw * 0.75); line([X1, ix], [Y1, iy + iH], col, lw * 0.75); }
     $("insetInfo").textContent = `${((ib[2] - ib[0]) * PX).toFixed(0)} × ${((ib[3] - ib[1]) * PX).toFixed(0)} µm`;
   } else $("insetInfo").textContent = "";
-  // singles
-  const gray = s.panels.singles_color === "gray";
+  // singles: merged channels, then grey-only ones; of the main view or of the inset
+  const sbWhere = s.scalebar.singles;
   lay.singles.forEach((rect, i) => {
-    const ch = chans[i], v = viewArray(singleRGB(planes[i], ch, n, pm, gray), PW, PH, 3, s.view.rotate, s.view.flip);
+    const [ch, gray] = sl[i];
+    let v;
+    if (sIn) v = viewArray(singleRGB(inPlanes([ch])[0], ch, iw * ih, ipm, gray), iw, ih, 3, s.view.rotate, s.view.flip);
+    else v = viewArray(singleRGB(cache["ch:" + chIndex(ch.name)], ch, n, pm, gray), PW, PH, 3, s.view.rotate, s.view.flip);
     image(rect, toCanvas(v.a, v.w, v.h));
     if (s.panels.singles_names) text(rect[0] + 0.8 * fmm, rect[1] + 0.8 * fmm, ch.label, gray ? "#ffffff" : ch.color);
-    if (s.scalebar.singles) scalebar(rect, view, sbMain);
+    if (sbWhere === true || (sbWhere === "first" && i === 0)) scalebar(rect, sv, sIn ? sbInset : sbMain);
+    if (A && A.singles) arrows(rect, sIn ? ib : M.bbox, sv);
+    hits.unshift({ rect, bbox: sIn ? ib : M.bbox, view: sv });
   });
   // side column, names, legend
   if (lay.side && st.side_fill !== "none") {
@@ -691,6 +773,16 @@ async function drawAll() {
       text(lg.ticks[0][0], lg.ticks[0][1], legend.ticks[0], fg);
       text(lg.ticks[1][0], lg.ticks[1][1], legend.ticks[1], fg, "left", "bottom");
     }
+  }
+  lay.arrow_legend.forEach((it, i) => {
+    const [gx, gy, gw, gh] = it.glyph, t = +A.angle * Math.PI / 180;
+    polygon(arrowPoints([gx + gw / 2 + 0.5 * gw * Math.cos(t), gy + gh / 2 + 0.5 * gh * Math.sin(t)], A.angle, gw, A.shape), aLeg[i][1], null, 0);
+    text(it.text[0], it.text[1], aLeg[i][0], fg);
+  });
+  // arrow being dragged into place
+  if (arrowDrag && arrowDrag.moved && A) {
+    const g = A.groups[curGroup] || A.groups[0];
+    polygon(arrowPoints(arrowDrag.mm, dragAngle(), +A.size_pt * PT_MM, A.shape), g.color, A.outline_color, +A.outline_pt);
   }
   // drag rectangle while drawing an inset
   if (drawing && dragStart && dragNow) {
@@ -710,6 +802,12 @@ async function drawAll() {
     if (bad.length) warnings.push(`Hard to read on white: ${bad.join(", ")}. Use a black name column or darker colours.`);
   }
   if (c && c.color_by !== "none" && !cellCol(c.column)) warnings.push("Choose a column to colour the cells by.");
+  if (A && s.inset && !arrowsOnMain) {
+    const out = A.items.filter(it => it.x < ib[0] || it.x > ib[2] || it.y < ib[1] || it.y > ib[3]).length;
+    if (out) warnings.push(`${out} arrow${out > 1 ? "s lie" : " lies"} outside the inset and ${out > 1 ? "are" : "is"} not shown: tick <i>on the whole image</i> under Arrows, or shift-click to remove.`);
+  }
+  if (s.panels.singles === "none" && s.extra_channels.length) warnings.push("The grey panels are not shown: choose where single channels go under Layout.");
+  if (s.panels.singles_view === "inset" && !s.inset && s.panels.singles !== "none") warnings.push("Single channels show the inset, but there is none: they show the whole image until you draw one.");
   warn(warnings);
 }
 
@@ -721,22 +819,67 @@ function mainToImage(mm) {
   const u = (mm[0] - x) / w * mainView.vw, v = (mm[1] - y) / h * mainView.vh, [rx, ry] = mainView.inverse(u, v);
   return [rx + RX0, ry + RY0];
 }
+function figToImage(mm) {   // image pixel under a point of any image panel: {p, hit}
+  for (const h of hits) {
+    const [x, y, w, hh] = h.rect;
+    if (mm[0] < x || mm[0] > x + w || mm[1] < y || mm[1] > y + hh) continue;
+    const [rx, ry] = h.view.inverse((mm[0] - x) / w * h.view.vw, (mm[1] - y) / hh * h.view.vh);
+    return { p: [rx + h.bbox[0], ry + h.bbox[1]], hit: h };
+  }
+  return null;
+}
+function dragAngle() {   // the arrow points from where the drag ends to where it started
+  const d = arrowDrag, a = Math.atan2(d.mm[1] - d.now[1], d.mm[0] - d.now[0]) * 180 / Math.PI;
+  return ((Math.round(a / 5) * 5) % 360 + 360) % 360;
+}
+function ensureArrows() { if (!spec.arrows) spec.arrows = merge(M.defaults.arrows_defaults, {}); return spec.arrows; }
+function addArrow(img, angle) {
+  const A = ensureArrows();
+  if (curGroup >= A.groups.length) curGroup = 0;
+  A.items.push({ x: Math.round(img[0] * 10) / 10, y: Math.round(img[1] * 10) / 10, group: curGroup, angle: angle == null ? +A.angle : angle });
+  changed();
+}
+function removeArrowNear(mm) {   // the arrow whose tip is closest to mm on the panel under it
+  const A = spec.arrows, f = figToImage(mm);
+  if (!A || !f) return false;
+  const h = f.hit, tol = Math.max(1.2, +A.size_pt * PT_MM);
+  let best = -1, bd = Infinity;
+  A.items.forEach((it, i) => {
+    if (it.x < h.bbox[0] || it.x > h.bbox[2] || it.y < h.bbox[1] || it.y > h.bbox[3]) return;
+    const [u, v] = h.view.point(it.x - h.bbox[0], it.y - h.bbox[1]);
+    const X = h.rect[0] + u / h.view.vw * h.rect[2], Y = h.rect[1] + v / h.view.vh * h.rect[3], d = Math.hypot(X - mm[0], Y - mm[1]);
+    if (d < bd) { bd = d; best = i; }
+  });
+  if (best < 0 || bd > tol) return false;
+  A.items.splice(best, 1); changed();
+  return true;
+}
 fig.addEventListener("mousemove", e => {
   if (!lastLay) return;
   const mm = figMM(e);
   if (drawing && dragStart) { dragNow = mm; schedule(); }
-  const p = mainToImage(mm);
+  if (arrowDrag) { arrowDrag.now = mm; if (Math.hypot(mm[0] - arrowDrag.mm[0], mm[1] - arrowDrag.mm[1]) > 0.8) arrowDrag.moved = true; schedule(); }
+  const f = figToImage(mm), p = f && f.p[0] >= RX0 && f.p[0] < RX1 && f.p[1] >= RY0 && f.p[1] < RY1 ? f.p : null;
   if (!p) { $("status").textContent = ""; return; }
   const px = Math.min(PW - 1, Math.floor((p[0] - RX0) / RW * PW)), py = Math.min(PH - 1, Math.floor((p[1] - RY0) / RH * PH));
-  const vals = spec.channels.map(ch => { const a = cache["ch:" + chIndex(ch.name)]; return a ? `${ch.label} ${fmt(a[py * PW + px])}` : ""; }).join(" · ");
+  const vals = spec.channels.concat(spec.extra_channels).map(ch => { const a = cache["ch:" + chIndex(ch.name)]; return a ? `${ch.label} ${fmt(a[py * PW + px])}` : ""; }).join(" · ");
   $("status").textContent = `x ${(p[0] * PX).toFixed(1)} µm, y ${(p[1] * PX).toFixed(1)} µm (pixel ${Math.floor(p[0])}, ${Math.floor(p[1])}) · ${vals}`;
 });
 fig.addEventListener("mousedown", e => {
+  if (arrowMode && lastLay) {
+    const mm = figMM(e), f = figToImage(mm);
+    if (!f) return;
+    e.preventDefault();
+    if (e.shiftKey) { removeArrowNear(mm); return; }
+    arrowDrag = { mm, img: f.p, now: mm, moved: false };
+    return;
+  }
   if (!drawing || !lastLay) return;
   const mm = figMM(e);
   if (mainToImage(mm)) { dragStart = mm; dragNow = mm; e.preventDefault(); }
 });
 window.addEventListener("mouseup", e => {
+  if (arrowDrag) { const d = arrowDrag; addArrow(d.img, d.moved ? dragAngle() : null); arrowDrag = null; return; }
   if (!drawing || !dragStart) return;
   const clampMM = mm => { const [x, y, w, h] = lastLay.main; return [Math.min(x + w, Math.max(x, mm[0])), Math.min(y + h, Math.max(y, mm[1]))]; };
   const a = mainToImage(clampMM(dragStart)), b = mainToImage(clampMM(figMM(e)));
@@ -752,7 +895,46 @@ window.addEventListener("mouseup", e => {
   }
   schedule();
 });
-function setDrawing(on) { drawing = on; $("bDraw").classList.toggle("on", on); $("bDraw").textContent = on ? "Drag on the image…" : (spec.inset ? "Redraw inset" : "Draw inset"); fig.classList.toggle("drawing", on); }
+function setArrowMode(on) {
+  arrowMode = on; if (on && drawing) setDrawing(false);
+  $("bArrow").classList.toggle("on", on); $("bArrow").textContent = on ? "Done placing" : "Place arrows";
+  fig.classList.toggle("drawing", on || drawing);
+}
+$("bArrow").onclick = () => { setArrowMode(!arrowMode); if (arrowMode) { ensureArrows(); changed(); } };
+$("bArrowUndo").onclick = () => { if (spec.arrows && spec.arrows.items.length) { spec.arrows.items.pop(); changed(); } };
+$("bArrowClear").onclick = () => { if (spec.arrows && spec.arrows.items.length && confirm(`Remove all ${spec.arrows.items.length} arrows?`)) { spec.arrows.items = []; changed(); } };
+$("bArrowDirAll").onclick = () => { if (spec.arrows) { spec.arrows.items.forEach(it => it.angle = +spec.arrows.angle); changed(); } };
+$("bGroupAdd").onclick = () => {
+  const A = ensureArrows(), used = new Set(A.groups.map(g => g.color.toLowerCase()));
+  A.groups.push({ label: "", color: M.arrow_colors.find(c => !used.has(c)) || "#ffffff" });
+  curGroup = A.groups.length - 1; changed();
+};
+function buildGroups() {
+  const box = $("groups"), A = spec.arrows;
+  box.innerHTML = "";
+  const groups = A ? A.groups : M.defaults.arrows_defaults.groups;
+  if (curGroup >= groups.length) curGroup = 0;
+  groups.forEach((g, i) => {
+    const n = A ? A.items.filter(it => +it.group === i).length : 0;
+    const r = document.createElement("div"); r.className = "grp" + (i === curGroup ? " cur" : "");
+    r.innerHTML = `<input type="radio" name="grp" title="new arrows go into this group"><input type="color"><input type="text" placeholder="label for the legend"><span class="small">${n}</span><button class="mini" title="remove this group and its arrows">×</button>`;
+    const rad = r.querySelector("[type=radio]"), col = r.querySelector("[type=color]"), lab = r.querySelector("[type=text]"), del = r.querySelector("button");
+    rad.checked = i === curGroup; col.value = g.color; lab.value = g.label || "";
+    rad.onchange = () => { curGroup = i; buildGroups(); };
+    col.oninput = () => { ensureArrows().groups[i].color = col.value; changed(); };
+    lab.oninput = () => { ensureArrows().groups[i].label = lab.value; save(); schedule(); };
+    del.disabled = groups.length < 2;
+    del.onclick = () => {
+      const A2 = ensureArrows(), k = A2.items.filter(it => +it.group === i).length;
+      if (k && !confirm(`Remove this group and its ${k} arrows?`)) return;
+      A2.items = A2.items.filter(it => +it.group !== i).map(it => (+it.group > i ? Object.assign(it, { group: it.group - 1 }) : it));
+      A2.groups.splice(i, 1); if (curGroup >= A2.groups.length) curGroup = A2.groups.length - 1; changed();
+    };
+    box.appendChild(r);
+  });
+  $("arrowInfo").textContent = A && A.items.length ? `${A.items.length} arrow${A.items.length > 1 ? "s" : ""}` : "";
+}
+function setDrawing(on) { drawing = on; if (on && arrowMode) setArrowMode(false); $("bDraw").classList.toggle("on", on); $("bDraw").textContent = on ? "Drag on the image…" : (spec.inset ? "Redraw inset" : "Draw inset"); fig.classList.toggle("drawing", on || arrowMode); }
 $("bDraw").onclick = () => setDrawing(!drawing);
 $("bClear").onclick = () => { spec.inset = null; setDrawing(false); changed(); };
 
@@ -782,7 +964,7 @@ function drawHist(cv, ch) {
   for (let j = 0; j < h.length; j++) { const bh = Math.log1p(h[j]) / lmax * (H - 4); ctx.fillRect(j / h.length * W, H - bh, W / h.length + 0.5, bh); }
   // mapping curve
   const lo = +ch.min, hi = +ch.max, gm = +ch.gamma || 1;
-  ctx.strokeStyle = ch.color === "#ffffff" ? "#555" : ch.color; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.strokeStyle = (!ch.color || ch.color === "#ffffff") ? "#555" : ch.color; ctx.lineWidth = 2; ctx.beginPath();
   for (let x = 0; x <= W; x += 2) { const v = Math.pow(x / W, 2) * top; let t = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); t = Math.pow(t, gm); const y = H - 2 - t * (H - 6); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
   ctx.stroke();
   ctx.fillStyle = "#2b3441";
@@ -795,15 +977,22 @@ for (const [id, cols] of Object.entries(COLOR_SETS)) {
 function nextColor() { const used = new Set(spec.channels.map(c => c.color.toLowerCase())); return CH_COLORS.find(c => !used.has(c)) || CH_COLORS[spec.channels.length % CH_COLORS.length]; }
 function addChannel(name) {
   const [lo, hi] = M.auto[name];
+  if ($("addTo").value === "extra") { spec.extra_channels.push({ name, label: name, min: lo, max: hi, gamma: 1 }); changed(true); return; }
   spec.channels.push({ name, label: name, color: NUCLEAR.has(name.toLowerCase()) ? "#3d6bff" : nextColor(), min: lo, max: hi, gamma: 1 });
   changed(true);
 }
 function buildChannels() {
-  const box = $("chans"); box.innerHTML = "";
-  spec.channels.forEach((ch, i) => {
+  for (const [boxId, list, extra] of [["chans", spec.channels, false], ["extras", spec.extra_channels, true]]) {
+    const box = $(boxId); box.innerHTML = "";
+    list.forEach((ch, i) => box.appendChild(channelCard(ch, i, list, extra)));
+  }
+  buildOthers();
+}
+function channelCard(ch, i, list, extra) {
     const top = sliderMax(ch.name), st = M.stats[ch.name];
-    const d = document.createElement("div"); d.className = "chan";
-    d.innerHTML = `<div class="row"><input type="color" class="col" value="${ch.color}"><span class="name" title="${esc(ch.name)}">${esc(ch.name)}</span>
+    const d = document.createElement("div"); d.className = "chan" + (extra ? " extra" : "");
+    d.innerHTML = `<div class="row">${extra ? '<span class="grey" title="grey"></span>' : `<input type="color" class="col" value="${ch.color}">`}<span class="name" title="${esc(ch.name)}">${esc(ch.name)}</span>
+      <button class="mini mv" title="${extra ? "move into the coloured image" : "show only as a grey panel"}">${extra ? "→ colour" : "→ grey"}</button>
       <button class="mini up" title="move up">↑</button><button class="mini dn" title="move down">↓</button><button class="mini x" title="remove">×</button></div>
       <div class="row"><input type="text" class="lab" value="" title="name shown in the figure"></div>
       <canvas title="drag to set the black (left) or white (right) point; histogram of the preview${st.zero_frac > 0.5 ? ", without the " + Math.round(st.zero_frac * 100) + "% zero pixels" : ""}"></canvas>
@@ -811,12 +1000,11 @@ function buildChannels() {
       <div class="rng"><span class="small">white</span><input type="range" class="rmax" min="0" max="1000"><input type="number" class="nmax" step="any"></div>
       <div class="row"><span class="small">gamma</span><input type="number" class="gam" min="0.1" max="5" step="0.05" style="width:58px"><button class="mini auto" title="mostly-zero (background-subtracted) channels: black 0, white = 95th percentile of the positive pixels; others: 1st and 99.5th percentile">auto</button>
       <span class="small">${st.zero_frac > 0.5 ? Math.round(st.zero_frac * 100) + "% zeros" : ""}</span></div>`;
-    box.appendChild(d);
     const q = sel => d.querySelector(sel);
     q(".lab").value = ch.label;
     const sync = () => { q(".rmin").value = toSlider(ch.min, top); q(".rmax").value = toSlider(ch.max, top); q(".nmin").value = ch.min; q(".nmax").value = ch.max; q(".gam").value = ch.gamma; drawHist(q("canvas"), ch); };
     const set = (k, v) => { ch[k] = v; if (ch.max <= ch.min) { if (k === "min") ch.max = ch.min + 1; else ch.min = Math.max(0, ch.max - 1); } sync(); changed(); };
-    q(".col").oninput = e => { ch.color = e.target.value; drawHist(q("canvas"), ch); changed(); };
+    if (!extra) q(".col").oninput = e => { ch.color = e.target.value; drawHist(q("canvas"), ch); changed(); };
     q(".lab").oninput = e => { ch.label = e.target.value; changed(); };
     q(".rmin").oninput = e => set("min", fromSlider(+e.target.value, top));
     q(".rmax").oninput = e => set("max", fromSlider(+e.target.value, top));
@@ -824,9 +1012,15 @@ function buildChannels() {
     q(".nmax").onchange = e => set("max", +e.target.value);
     q(".gam").onchange = e => set("gamma", Math.max(0.05, +e.target.value || 1));
     q(".auto").onclick = () => { [ch.min, ch.max] = M.auto[ch.name]; sync(); changed(); };
-    q(".up").onclick = () => { if (i > 0) { spec.channels.splice(i - 1, 0, spec.channels.splice(i, 1)[0]); changed(true); } };
-    q(".dn").onclick = () => { if (i < spec.channels.length - 1) { spec.channels.splice(i + 1, 0, spec.channels.splice(i, 1)[0]); changed(true); } };
-    q(".x").onclick = () => { spec.channels.splice(i, 1); changed(true); };
+    q(".up").onclick = () => { if (i > 0) { list.splice(i - 1, 0, list.splice(i, 1)[0]); changed(true); } };
+    q(".dn").onclick = () => { if (i < list.length - 1) { list.splice(i + 1, 0, list.splice(i, 1)[0]); changed(true); } };
+    q(".x").onclick = () => { list.splice(i, 1); changed(true); };
+    q(".mv").onclick = () => {
+      list.splice(i, 1);
+      if (extra) spec.channels.push(Object.assign(ch, { color: NUCLEAR.has(ch.name.toLowerCase()) ? "#3d6bff" : nextColor() }));
+      else { delete ch.color; spec.extra_channels.push(ch); }
+      changed(true);
+    };
     const cv = q("canvas");
     let grab = null;
     const valAt = e => { const r = cv.getBoundingClientRect(), t = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); return Math.round(t * t * top * 100) / 100; };
@@ -834,11 +1028,10 @@ function buildChannels() {
     cv.onpointermove = e => { if (grab) set(grab, valAt(e)); };
     cv.onpointerup = () => { grab = null; };
     ensure().then(sync);
-  });
-  buildOthers();
+    return d;
 }
 function buildOthers() {
-  const f = $("filter").value.trim().toLowerCase(), shown = new Set(spec.channels.map(c => c.name));
+  const f = $("filter").value.trim().toLowerCase(), shown = new Set(spec.channels.concat(spec.extra_channels).map(c => c.name));
   $("others").innerHTML = "";
   for (const name of M.image.channels) {
     if (shown.has(name) || (f && !name.toLowerCase().includes(f))) continue;
@@ -848,15 +1041,17 @@ function buildOthers() {
 $("filter").oninput = buildOthers;
 
 // ------------------------------------------------------------------ option controls
-function getK(path) { return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), spec); }
+function getK(path, root) { return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), root || spec); }
 function setK(path, v) { const ks = path.split("."), last = ks.pop(); const o = ks.reduce((o, k) => o[k], spec); o[last] = v; }
 document.querySelectorAll("[data-k]").forEach(el => {
   el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", () => {
     const path = el.dataset.k;
     if (path.startsWith("inset.") && !spec.inset) return;
     if (path.startsWith("cells.") && !spec.cells) return;
+    if (path.startsWith("arrows.")) ensureArrows();
     let v;
     if (el.type === "checkbox") v = el.checked;
+    else if (el.dataset.json) v = JSON.parse(el.value);
     else if (el.type === "number") { if (el.value === "") { if (/vmin|vmax/.test(path)) v = null; else return; } else v = +el.value; }
     else if (el.dataset.num) v = +el.value;
     else v = el.value;
@@ -874,9 +1069,11 @@ document.querySelectorAll("[data-fmt]").forEach(el => el.onchange = () => {
 });
 function syncControls() {
   document.querySelectorAll("[data-k]").forEach(el => {
-    const v = getK(el.dataset.k);
-    if (el.type === "checkbox") el.checked = !!v; else el.value = v == null ? "" : v;
+    const path = el.dataset.k, v = path.startsWith("arrows.") && !spec.arrows ? getK(path, { arrows: M.defaults.arrows_defaults }) : getK(path);
+    if (el.type === "checkbox") el.checked = !!v; else if (el.dataset.json) el.value = JSON.stringify(v); else el.value = v == null ? "" : v;
   });
+  buildGroups();
+  $("arrowMain").disabled = !spec.inset;
   document.querySelectorAll("[data-fmt]").forEach(el => el.checked = spec.output.formats.includes(el.dataset.fmt));
   $("insetCtl").classList.toggle("dis", !spec.inset);
   $("polyCtl").classList.toggle("hidden", spec.region.type !== "polygon");
@@ -962,7 +1159,7 @@ $("fLoad").onchange = async e => {
     const s = withDefaults(JSON.parse(await f.text())), notes = [];
     if (s.image && s.image.channels && s.image.channels.join("|") !== M.image.channels.join("|")) throw new Error("this spec is for an image with other channels");
     if (JSON.stringify(s.region.bbox_px || s.region.type) !== JSON.stringify(spec.region.bbox_px || spec.region.type)) notes.push("its region differs from this composer's: the region shown here is kept");
-    const missing = s.channels.filter(c => chIndex(c.name) < 0);
+    const missing = s.channels.concat(s.extra_channels).filter(c => chIndex(c.name) < 0);
     if (missing.length) throw new Error("unknown channels " + missing.map(c => c.name).join(", "));
     s.image = spec.image; s.region = Object.assign(clone(spec.region), { blank_outside: s.region.blank_outside, outline: s.region.outline, outline_color: s.region.outline_color, outline_width_pt: s.region.outline_width_pt });
     if (s.cells && !CM) { notes.push("it has cell settings, but this composer has no cell data: they are kept but not shown"); }

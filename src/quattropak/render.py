@@ -20,8 +20,8 @@ from .cells import (Mask, categories, cell_colors, cmap_lut, default_palette, dr
                     lut_for, marker_range, resize_labels, xy_columns)
 from .geometry import View, polygon_mask, polygon_rings
 from .image import open_image
-from .layout import PT_MM, fmt, layout, nice_length, scalebar_geom, um_text
-from .spec import normalize, resolve_path
+from .layout import PT_MM, arrow_points, fmt, layout, nice_length, scalebar_geom, um_text
+from .spec import arrow_legend, normalize, resolve_path, singles_list
 
 log = logging.getLogger("quattropak")
 
@@ -66,6 +66,8 @@ class Prepared:
     inset_bbox: tuple | None
     inset_view: View | None
     lay: dict
+    singles: list = field(default_factory=list)   # [(channel, grey)]
+    singles_inset: bool = False
     cells_df: object = None
     mask: object = None
     legend: dict | None = None
@@ -93,7 +95,7 @@ def check_image(spec, img, path):
         raise ValueError(f"{path}: channels differ from the spec (was the image replaced?)")
     if want.get("shape") and list(want["shape"]) != [img.n_channels, img.height, img.width]:
         raise ValueError(f"{path}: size {img.width} x {img.height} differs from the spec {want['shape'][2]} x {want['shape'][1]}")
-    names = [c["name"] for c in spec["channels"]]
+    names = [c["name"] for c in spec["channels"] + spec["extra_channels"]]
     for n in names:
         img.channel_index(n)
 
@@ -169,13 +171,18 @@ def prepare(spec: dict, spec_path=None, root=None) -> Prepared:
         df = cells_in_region(spec, df_all, mask, bbox, geom)
         legend = legend_info(spec, df)
     chans = spec["channels"]
+    singles = singles_list(spec)
+    s_inset = bool(iview) and spec["panels"]["singles_view"] == "inset"
+    sv = iview if s_inset else view
     info = {"aspect": view.vh / view.vw, "inset_aspect": (iview.vh / iview.vw) if iview else None,
-            "labels": [c["label"] for c in chans] if chans else [], "singles": len(chans), "legend": legend}
+            "labels": [c["label"] for c in chans] if chans else [], "singles": len(singles),
+            "singles_aspect": sv.vh / sv.vw, "legend": legend,
+            "arrow_legend": [t for t, _ in arrow_legend(spec)]}
     lay = layout(spec, info)
-    return Prepared(spec, img, bbox, geom, view, ib, iview, lay, df, mask, legend)
+    return Prepared(spec, img, bbox, geom, view, ib, iview, lay, singles, s_inset, df, mask, legend)
 
 
-def _read(p: Prepared, bbox, view: View, panel_w_mm: float, geom=None):
+def _read(p: Prepared, bbox, view: View, panel_w_mm: float, geom=None, chans=None):
     """Raw channel planes of bbox at the resolution the panel needs; region orientation."""
     dpi = float(p.spec["output"]["dpi"])
     need_w = panel_w_mm / 25.4 * dpi          # view-width pixels needed
@@ -183,7 +190,8 @@ def _read(p: Prepared, bbox, view: View, panel_w_mm: float, geom=None):
     f = max(1.0, vw_native / need_w)
     rw, rh = bbox[2] - bbox[0], bbox[3] - bbox[1]
     shape = (max(1, int(round(rh / f))), max(1, int(round(rw / f))))
-    planes = [p.img.read(ch["name"], bbox, shape).astype(np.float32) for ch in p.spec["channels"]]
+    chans = p.spec["channels"] if chans is None else chans
+    planes = [p.img.read(ch["name"], bbox, shape).astype(np.float32) for ch in chans]
     m = None
     if geom is not None and p.spec["region"]["blank_outside"]:
         m = polygon_mask(geom, bbox, shape)
@@ -264,6 +272,33 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
             mm_text(txt[0], txt[1], um_text(L), sb["color"], ha="center")
         return L
 
+    arr = s["arrows"]
+
+    def arrows(rect, bbox, view: View):
+        """The arrows whose tips lie in bbox, drawn on the panel rect (clipped to it)."""
+        if not arr or not arr["items"]:
+            return
+        from matplotlib.patches import Polygon
+
+        clip = Rectangle((fx(rect[0]), fy(rect[1] + rect[3])), rect[2] / W, rect[3] / H, transform=fig.transFigure,
+                         facecolor="none", edgecolor="none")
+        f = view.w / (bbox[2] - bbox[0])
+        for it in arr["items"]:
+            x, y = float(it["x"]), float(it["y"])
+            if not (bbox[0] <= x <= bbox[2] and bbox[1] <= y <= bbox[3]):
+                continue
+            u, v = view.point((x - bbox[0]) * f, (y - bbox[1]) * f)
+            tip = to_mm(rect, view, u, v)
+            pts = arrow_points(tip, it["angle"], float(arr["size_pt"]) * PT_MM, arr["shape"])
+            g = arr["groups"][int(it["group"])]
+            lw = float(arr["outline_pt"])
+            poly = Polygon([(fx(a), fy(b)) for a, b in pts], closed=True, transform=fig.transFigure,
+                           facecolor=g["color"], edgecolor=arr["outline_color"] if lw > 0 else "none",
+                           linewidth=lw, joinstyle="round")
+            fig.add_artist(poly)
+            poly.set_clip_path(clip)
+
+    arrows_on_main = bool(arr) and (arr["main"] or not p.inset_bbox)
     chans = s["channels"]
     main = lay["main"]
     main_planes, rshape, rmask = _read(p, p.bbox, p.view, main[2], p.geom)
@@ -314,6 +349,8 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
     if cells_on_main and c["style"] == "dots":
         dots(ax_main, p.bbox, p.view, p.geom)
     sb_main = scalebar(main, p.view, s["scalebar"]["length_um"])
+    if arrows_on_main:
+        arrows(main, p.bbox, p.view)
 
     if lay["cells"]:
         base = p.view.array(comp) if c["show_image"] else np.zeros_like(p.view.array(comp))
@@ -323,6 +360,8 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
         if c["style"] == "dots":
             dots(axc, p.bbox, p.view, p.geom)
         scalebar(lay["cells"], p.view, sb_main)
+        if arrows_on_main:
+            arrows(lay["cells"], p.bbox, p.view)
 
     # region outline
     if p.geom is not None and s["region"]["outline"]:
@@ -347,6 +386,8 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
         if cells_on_main and c["style"] == "dots":
             dots(axi, ib, p.inset_view, p.geom)
         sb_inset = scalebar(rect, p.inset_view, ins["scalebar_um"])
+        if arr:
+            arrows(rect, ib, p.inset_view)
         # box on the main panel
         bx0, by0, bx1, by1 = p.view.rect(ib[0] - p.bbox[0], ib[1] - p.bbox[1], ib[2] - p.bbox[0], ib[3] - p.bbox[1])
         X0, Y0 = to_mm(main, p.view, bx0, by0)
@@ -360,18 +401,28 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
             mm_line([X1, ix], [Y0, iy], col, lw * 0.75)
             mm_line([X1, ix], [Y1, iy + ih], col, lw * 0.75)
 
-    # single-channel panels
-    gray = s["panels"]["singles_color"] == "gray"
-    for i, rect in enumerate(lay["singles"]):
-        ch = chans[i]
-        a = main_planes[i]
-        rgb = p.view.array(single(a, ch, gray))
-        panel(rect, rgb, p.view, f"single_{i + 1:02d}_{_safe(ch['label'])}")
-        if s["panels"]["singles_names"]:
-            m = 0.8 * fmm
-            mm_text(rect[0] + m, rect[1] + m, ch["label"], "#ffffff" if gray else ch["color"])
-        if s["scalebar"]["singles"]:
-            scalebar(rect, p.view, sb_main)
+    # single-channel panels: the main view or the inset, merged channels then grey-only ones
+    if lay["singles"]:
+        if p.singles_inset:
+            s_bbox, s_view, s_len = p.inset_bbox, p.inset_view, sb_inset
+            s_planes, _, _ = _read(p, s_bbox, s_view, lay["singles"][0][2], p.geom, [c for c, _ in p.singles])
+        else:
+            s_bbox, s_view, s_len = p.bbox, p.view, sb_main
+            extra = [c for c, _ in p.singles[len(chans) if s["panels"]["singles_merged"] else 0:]]
+            more, _, _ = _read(p, p.bbox, p.view, main[2], p.geom, extra) if extra else ([], None, None)
+            s_planes = (main_planes if s["panels"]["singles_merged"] else []) + more
+        sb_where = s["scalebar"]["singles"]
+        for i, rect in enumerate(lay["singles"]):
+            ch, gray = p.singles[i]
+            rgb = s_view.array(single(s_planes[i], ch, gray))
+            panel(rect, rgb, s_view, f"single_{i + 1:02d}_{_safe(ch['label'])}")
+            if s["panels"]["singles_names"]:
+                m = 0.8 * fmm
+                mm_text(rect[0] + m, rect[1] + m, ch["label"], "#ffffff" if gray else ch["color"])
+            if sb_where is True or (sb_where == "first" and i == 0):
+                scalebar(rect, s_view, s_len)
+            if arr and arr["singles"]:
+                arrows(rect, s_bbox, s_view)
 
     # channel names and legend
     if lay["side"] and st["side_fill"] != "none":
@@ -394,6 +445,15 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
             (tx0, ty0), (tx1, ty1) = lg["ticks"]
             mm_text(tx0, ty0, L["ticks"][0], fg)
             mm_text(tx1, ty1, L["ticks"][1], fg, va="bottom")
+    for it, (label, colr) in zip(lay["arrow_legend"], arrow_legend(s)):
+        gx, gy, gw, gh = it["glyph"]
+        ang = math.radians(float(arr["angle"]))
+        tip = (gx + gw / 2 + 0.5 * gw * math.cos(ang), gy + gh / 2 + 0.5 * gh * math.sin(ang))
+        from matplotlib.patches import Polygon
+
+        fig.add_artist(Polygon([(fx(a), fy(b)) for a, b in arrow_points(tip, arr["angle"], gw, arr["shape"])], closed=True,
+                               transform=fig.transFigure, facecolor=colr, edgecolor="none"))
+        mm_text(it["text"][0], it["text"][1], label, fg)
 
     # save
     fmts = formats or s["output"]["formats"]
@@ -472,4 +532,15 @@ def methods_text(p: Prepared, sb_main, sb_inset) -> str:
             what = f"cells coloured by {c['column']} ({c['cmap']}, {fmt(rng[0])}-{fmt(rng[1])})"
         n = len(p.cells_df) if p.cells_df is not None else (len(np.unique(p.mask.crop(p.bbox))) - 1)
         lines.append(f"Cells: {what}, drawn as {c['style']} ({n} cells in the region).")
+    if s["extra_channels"]:
+        lines.append("Shown only as single grey panels (display range, gamma): " + "; ".join(
+            f"{c['label']}{' (' + c['name'] + ')' if c['label'] != c['name'] else ''} "
+            f"{fmt(float(c['min']))}-{fmt(float(c['max']))}" + (f", gamma {float(c['gamma']):g}" if float(c['gamma']) != 1 else "")
+            for c in s["extra_channels"]) + ".")
+    a = s["arrows"]
+    if a and a["items"]:
+        n_by = [sum(1 for it in a["items"] if int(it["group"]) == i) for i in range(len(a["groups"]))]
+        parts = [f"{g['label'] or 'arrows'} ({g['color']}): {n}" for g, n in zip(a["groups"], n_by) if n]
+        lines.append(f"Arrows mark {len(a['items'])} positions, at the same image coordinates in every panel showing them ("
+                     + "; ".join(parts) + ").")
     return "\n".join(lines) + "\n"
