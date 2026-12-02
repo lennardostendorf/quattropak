@@ -5,6 +5,8 @@
     quattropak compose figure.json                      # re-open a saved spec
     quattropak compose --vollmilch vollmilch_out --sample S
     quattropak render figure.json [-o figures/fig2] [--format pdf,png]
+    quattropak assemble fig2a.pdf fig2b.png fig2c.pdf [--width-mm 180]   # arrange finished panels
+    quattropak render figure_layout.json                                  # the whole figure
 """
 from __future__ import annotations
 
@@ -103,30 +105,76 @@ def cmd_compose(a):
                    tables=tables, id_column=a.id_column, sample=a.sample, channels=chans, **kw)
 
 
+def _fmt(f: str) -> str:
+    f = f.strip().lower().lstrip(".")
+    return "tiff" if f == "tif" else f
+
+
+def _is_assembly(path) -> bool:
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8")).get("kind") == "assembly"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def cmd_assemble(a):
+    from .assemble import build_assembler, load_layout
+
+    files = list(a.panels)
+    if len(files) == 1 and files[0].lower().endswith(".json"):
+        if not _is_assembly(files[0]):
+            raise ValueError(f"{files[0]} is a figure spec, not an assembly layout: open it with `quattropak compose`")
+        out = a.output or str(Path(files[0]).with_suffix(".html"))
+        build_assembler(spec=load_layout(files[0]), spec_path=files[0], root=a.root, out_path=out, preview_px=a.preview_px)
+        return
+    bad = [f for f in files if f.lower().endswith(".json")]
+    if bad:
+        raise ValueError(f"give the rendered files of a figure spec (PDF / PNG), not the spec: {', '.join(bad)}")
+    build_assembler(paths=files, out_path=a.output or "assembly.html", width_mm=a.width_mm, gap_mm=a.gap_mm,
+                    preview_px=a.preview_px)
+
+
 def cmd_render(a):
     from .render import render
     from .spec import load_spec
 
+    if _is_assembly(a.spec):
+        return _render_assembly(a)
     spec = load_spec(a.spec)
     if a.dpi:
         spec["output"]["dpi"] = a.dpi
     if a.width_mm:
         spec["output"]["width_mm"] = a.width_mm
-    def norm(f):
-        f = f.strip().lower().lstrip(".")
-        return "tiff" if f == "tif" else f
-
-    fmts = [norm(f) for f in a.format.split(",")] if a.format else None
+    fmts = [_fmt(f) for f in a.format.split(",")] if a.format else None
     out = a.output
     if out:
         o = Path(out)
         if o.suffix.lower() in (".pdf", ".svg", ".png", ".tif", ".tiff"):
-            fmts = fmts or [norm(o.suffix)]
+            fmts = fmts or [_fmt(o.suffix)]
             out = str(o.with_suffix(""))
     panels = (Path(out or Path(a.spec).with_suffix("")).parent / (Path(out or spec["output"]["basename"]).name + "_panels")) \
         if a.panels else None
     files = render(spec, out_base=out, spec_path=a.spec, root=a.root, formats=fmts, panels_dir=panels)
     for f in files:
+        print(f)
+
+
+def _render_assembly(a):
+    from .assemble import load_layout, render_assembly
+
+    if a.panels:
+        raise ValueError("--panels is for figure specs, not assembly layouts")
+    spec = load_layout(a.spec)
+    if a.dpi:
+        spec["output"]["dpi"] = a.dpi
+    if a.width_mm:
+        raise ValueError("--width-mm does not apply to an assembly layout: change the page width in the assembler")
+    fmts = [_fmt(f) for f in a.format.split(",")] if a.format else None
+    out = a.output
+    if out and Path(out).suffix.lower() in (".pdf", ".svg", ".png", ".tif", ".tiff"):
+        fmts = fmts or [_fmt(Path(out).suffix)]
+        out = str(Path(out).with_suffix(""))
+    for f in render_assembly(spec, out_base=out, spec_path=a.spec, root=a.root, formats=fmts):
         print(f)
 
 
@@ -159,7 +207,16 @@ def main(argv=None):
     p.add_argument("--root", help="folder to find relative paths of a spec in")
     p.set_defaults(func=cmd_compose)
 
-    p = sub.add_parser("render", help="render a figure spec to PDF / SVG / PNG / TIFF")
+    p = sub.add_parser("assemble", help="write the assembler (HTML) that arranges finished panels into one figure")
+    p.add_argument("panels", nargs="+", help="panel files in figure order (PNG, JPG, TIFF, PDF), or a saved layout (.json)")
+    p.add_argument("-o", "--output", help="HTML file to write (default: assembly.html, or <layout>.html)")
+    p.add_argument("--width-mm", type=float, help="page width (default 180)")
+    p.add_argument("--gap-mm", type=float, help="space between panels (default 3)")
+    p.add_argument("--preview-px", type=int, default=1000, help="long side of each panel's preview (default 1000)")
+    p.add_argument("--root", help="folder to find relative paths of a layout in")
+    p.set_defaults(func=cmd_assemble)
+
+    p = sub.add_parser("render", help="render a figure spec or an assembly layout to PDF / SVG / PNG / TIFF")
     p.add_argument("spec")
     p.add_argument("-o", "--output", help="output path without extension (default: <basename> next to the spec)")
     p.add_argument("--format", help="comma-separated: pdf,svg,png,tiff (default: from the spec)")

@@ -7,8 +7,9 @@ Publication-ready figures from multiplex histology images, made reproducible. A 
 1. `quattropak compose` writes a **composer**: one HTML file, opened in any browser, with no server and no internet connection needed. In it you choose channels, colours and display ranges, an inset, single-channel panels, channel names, a scale bar and how cells are shown. The preview shows the figure at its printed proportions.
 2. **Save figure.json** downloads every choice as a small JSON file, the *figure spec*.
 3. `quattropak render figure.json` builds the figure from the full-resolution image as PDF, SVG, PNG or TIFF. The same spec always gives the same figure: keep it with the figure, put it in the paper's repository, or change one value and render again.
+4. Optionally, `quattropak assemble` arranges finished panels (these figures, plots from R or Python, any PNG, TIFF, JPG or PDF) into one whole figure, in the same way: an HTML page to arrange them, a saved layout, and `quattropak render` (see [Assembling a whole figure](#assembling-a-whole-figure)).
 
-**Status: alpha (0.1.0).** Please report problems and suggestions as GitHub issues.
+**Status: alpha (0.2.0).** Please report problems and suggestions as GitHub issues.
 
 ## Install
 
@@ -95,6 +96,22 @@ quattropak render figure.json --panels                   # also every panel as a
 - Width in mm (85 / 120 / 180 are common journal column widths); the height follows from the layout.
 - Images are read at the resolution the output needs (dpi × printed size), from a pyramid level when the file has one. A large region is therefore not loaded at full resolution. The resolution is never more than the image has.
 - In PDF and SVG, text stays text (TrueType, editable) and lines and scale bars are vectors. The default font is Arial (falls back to Helvetica, Liberation Sans, DejaVu Sans), 7 pt.
+
+## Assembling a whole figure
+
+```bash
+quattropak assemble figures/fig2a.pdf figures/fig2b.pdf plots/fig2c.pdf plots/fig2d.png -o fig2_assembly.html
+# open fig2_assembly.html, arrange the panels, set the file name to fig2, click "Save layout.json"
+quattropak render fig2_layout.json                       # -> fig2.pdf, fig2.png next to the layout
+quattropak assemble fig2_layout.json                     # open a saved layout again
+```
+
+- Panels: PNG, JPG, TIFF (RGB, as rendered or exported, not raw multichannel images) and PDF (the first page). Give them in figure order: they are lettered A, B, C … in that order.
+- At the start the panels are placed in rows, in that order, each row filling the page width with even gaps (`--width-mm`, default 180; `--gap-mm`, default 3). Rows aim at the row height under *Spacing* (default 60 mm); *Auto layout* arranges them again after a change, e.g. of the page width.
+- Drag a panel to move it and its blue corner to resize it; the proportions stay fixed. A moved panel snaps to the page edges and centre and to the other panels: aligned edges and centres, exactly one gap apart, the same height or width. A resized panel also snaps to its own size (100 %). Hold Alt to place freely; arrow keys nudge the selected panel. Pink lines show what it snapped to.
+- The panel list shows each panel's printed size, its scale and, for pixel images, the resulting resolution (orange below 300 ppi). The letters can be edited, set by position (top left to bottom right) or in list order, styled `A`, `a`, `A.`, `(a)` …, placed above or on the panels, in any font, size and colour.
+- Output: PDF panels stay vectors in the PDF, with their text, so a plot from R or matplotlib stays sharp and editable. In PNG, TIFF and SVG output they are drawn at the output resolution. Pixel images are placed with their own pixels (reduced to the output resolution when they have more). Each render also writes `<name>_legend.txt` with every panel's size and resolution, and the methods text of panels made by `quattropak render`.
+- The layout is a small JSON file (`kind: "assembly"`): page size, gap, letter style, and for every panel its file and its position and width in mm. A panel that was changed and re-rendered keeps its place, as long as its proportions do not change.
 
 ## The figure spec
 
