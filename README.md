@@ -1,4 +1,6 @@
-# quattropak
+<p align="center"><img src="docs/quattropak_banner.png" alt="Quattropak" width="520"></p>
+
+# Quattropak
 
 Publication-ready figures from multiplex histology images, made reproducible. A sister project of [vollmilch](https://github.com/lennardostendorf/vollmilch).
 
@@ -10,14 +12,22 @@ Publication-ready figures from multiplex histology images, made reproducible. A 
 
 ## Install
 
-Python 3.10–3.12. quattropak installs into the vollmilch environment too:
+Use **Python 3.11 or 3.12** (tested with 3.12). Install into a fresh environment, e.g. with conda/mamba:
 
 ```bash
+mamba create -n quattropak python=3.12 -y && mamba activate quattropak
 pip install "quattropak @ git+https://github.com/lennardostendorf/quattropak"
 quattropak --version
 ```
 
-or on its own: `mamba create -n quattropak python=3.12 -y && mamba activate quattropak`, then the same `pip install`.
+**Using vollmilch already?** Install quattropak into the same environment; you do not need a second one:
+
+```bash
+mamba activate vollmilch
+pip install "quattropak @ git+https://github.com/lennardostendorf/quattropak"
+```
+
+Both packages build on the same libraries (numpy, tifffile, zarr, shapely, pandas, OpenCV, …), so pip only adds what is missing. `vollmilch` and `quattropak` are then available side by side, and `quattropak compose --vollmilch vollmilch_out` reads vollmilch's results directly.
 
 ## Quick start
 
@@ -117,9 +127,12 @@ Paths in `image` and `cells` are file paths; everything else is in the spec itse
 ## Development
 
 ```bash
-uv venv --python 3.12 && uv pip install -e ".[test]"
+git clone https://github.com/lennardostendorf/quattropak && cd quattropak
+mamba env create -f environment.yml && mamba activate quattropak    # or, in the vollmilch env: pip install -e ".[test]"
 pytest            # with deno or node installed, the composer's JavaScript is tested against the Python renderer
 ```
+
+The logo and banner in `docs/` are drawn by `docs/make_logo.py` (run it in `docs/`); `src/quattropak/assets/logo.svg` is the copy used in the composer.
 
 ## License
 
