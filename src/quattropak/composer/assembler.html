@@ -6,7 +6,8 @@
 <title>quattropak · assemble</title>
 <link rel="icon" type="image/svg+xml" href="__FAVICON__">
 <style>
-:root{--bg:#f6f7f9;--panel:#fff;--line:#e2e5ea;--text:#1d2330;--muted:#6b7385;--acc:#2f6fed;--acc2:#e8f0ff;--warn:#b25b00;--guide:#ff2fb3}
+/* colours from the milk-carton logo: slate outline, carton blue; neutral chrome so only the data is saturated */
+:root{--bg:#eef0f2;--panel:#fff;--line:#dde1e6;--text:#2b3441;--muted:#596577;--acc:#4a5a70;--acc2:#d6e8f5;--warn:#b25b00;--paste:#3b3e43}
 *{box-sizing:border-box}
 html,body{margin:0;font:13px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);background:var(--bg)}
 header{position:sticky;top:0;z-index:4;min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:6px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -43,15 +44,16 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
 .item input.lab{width:44px;font-weight:700}
 .item .info{font-size:11.5px;color:var(--muted)}
 .item .info.bad{color:var(--warn)}
-#stage{background:repeating-conic-gradient(#e9ecf1 0 25%,#f6f7f9 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:8px;padding:18px;overflow:auto}
-#page{position:relative;margin:0 auto;box-shadow:0 1px 5px rgba(0,0,0,.25);overflow:visible}
+#stage{background:var(--paste);border:1px solid var(--paste);border-radius:8px;padding:20px;overflow:auto}
+#page{position:relative;margin:0 auto;box-shadow:0 1px 6px rgba(0,0,0,.45);overflow:visible}
 .pn{position:absolute;cursor:move;touch-action:none;user-select:none}
 .pn img{display:block;width:100%;height:100%;pointer-events:none;-webkit-user-drag:none}
-.pn.sel{outline:2px solid var(--acc);outline-offset:0}
+.pn.sel{outline:2px solid var(--acc);outline-offset:0;box-shadow:0 0 0 4px #fff}
 .pn .h{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:var(--acc);border:2px solid #fff;border-radius:3px;cursor:nwse-resize;display:none}
 .pn.sel .h{display:block}
 .lb{position:absolute;white-space:nowrap;pointer-events:none;line-height:1.15}
-.gd{position:absolute;background:var(--guide);pointer-events:none;z-index:3}
+/* snap guides: black and white dashes, visible on white pages, black panels and every channel colour */
+.gd{position:absolute;background:repeating-linear-gradient(45deg,#000 0 3px,#fff 3px 6px);pointer-events:none;z-index:3}
 #status{font-size:12px;margin:6px 2px 0}
 .warn{font-size:12px;color:var(--warn);margin:3px 2px}
 .hidden{display:none!important}
@@ -68,7 +70,7 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
   <button id="bSave" class="primary" title="Download the layout; build the figure with quattropak render">Save layout.json</button>
 </header>
 <div id="intro">
-  <p>The panels start in rows, in the order given, filling the page width with even gaps. <b>Drag</b> a panel to move it and the <b>blue corner</b> to resize it (proportions stay fixed). Panels snap to each other's edges and centres, to exactly one gap from a neighbour, to equal heights or widths and to their own size (100 %); hold <b>Alt</b> to place freely. Arrow keys nudge the selected panel (Shift: 2 mm, Alt: 0.1 mm). <b>Save layout.json</b>, then <code>quattropak render layout.json</code> builds the figure: PDF panels stay vectors in the PDF.</p>
+  <p>The panels start in rows, in the order given, filling the page width with even gaps. <b>Drag</b> a panel to move it and the <b>square at its corner</b> to resize it (proportions stay fixed). Panels snap to each other's edges and centres, to exactly one gap from a neighbour, to equal heights or widths and to their own size (100 %); hold <b>Alt</b> to place freely. Arrow keys nudge the selected panel (Shift: 2 mm, Alt: 0.1 mm). <b>Save layout.json</b>, then <code>quattropak render layout.json</code> builds the figure: PDF panels stay vectors in the PDF.</p>
 </div>
 <div id="app">
   <aside>
