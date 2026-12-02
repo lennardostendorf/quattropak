@@ -98,7 +98,7 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
     </details>
     <details open><summary>Panel letters</summary>
       <div class="row"><label><input type="checkbox" data-k="labels.show">show</label><select data-k="labels.style" id="styleSel"></select>
-        <select data-k="labels.position"><option value="above">above the panel</option><option value="inside">on the panel</option></select></div>
+        <select data-k="labels.position"><option value="corner">top left, outside</option><option value="above">above the panel</option><option value="inside">on the panel</option></select></div>
       <div class="row"><span class="lbl">font</span><input type="text" data-k="labels.font" style="width:80px"><input type="number" data-k="labels.size_pt" min="4" step="0.5" style="width:54px"><span class="small">pt</span>
         <label><input type="checkbox" data-k="labels.bold">bold</label><input type="color" data-k="labels.color"></div>
       <div class="row"><span class="lbl">offset</span><input type="number" data-k="labels.offset_mm.0" step="0.25" style="width:58px"><input type="number" data-k="labels.offset_mm.1" step="0.25" style="width:58px"><span class="small">mm (x, y)</span></div>
@@ -113,7 +113,7 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
 <script>
 "use strict";
 const M = /*__MANIFEST__*/null;
-const PT_MM = 25.4 / 72, LABEL_LINE = 1.15, MIN_W = 5;
+const PT_MM = 25.4 / 72, LABEL_LINE = 1.15, LABEL_HANG = 0.6, MIN_W = 5;
 const $ = id => document.getElementById(id);
 const clone = o => JSON.parse(JSON.stringify(o));
 const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -125,14 +125,16 @@ function labelText(i, style) {
   if (style.includes("a")) letters = letters.toLowerCase();
   return { "A": "{}", "a": "{}", "A.": "{}.", "a.": "{}.", "(A)": "({})", "(a)": "({})" }[style].replace("{}", letters);
 }
-function labelSpace(s) { return s.labels.show && s.labels.position === "above" ? +s.labels.size_pt * PT_MM * LABEL_LINE : 0; }
-function labelBox(p, lab) {
-  const size = +lab.size_pt * PT_MM, off = lab.offset_mm || [0, 0];
-  return [+p.x_mm + +off[0], +p.y_mm + +off[1] - (lab.position === "above" ? size * LABEL_LINE : 0)];
+function labelSpace(s) { return s.labels.show && (s.labels.position === "above" || s.labels.position === "corner") ? +s.labels.size_pt * PT_MM * LABEL_LINE : 0; }
+function labelHang(s) { return s.labels.show && s.labels.position === "corner" ? +s.labels.size_pt * PT_MM * LABEL_HANG : 0; }
+function labelBox(p, lab) {   // as assemble.label_box
+  const size = +lab.size_pt * PT_MM, off = lab.offset_mm || [0, 0], pos = lab.position;
+  return [+p.x_mm + +off[0] - (pos === "corner" ? size * LABEL_HANG : 0), +p.y_mm + +off[1] - (pos === "above" || pos === "corner" ? size * LABEL_LINE : 0)];
 }
-// rows in the given order filling the content width; aspects = h / w of each panel
-function justify(aspects, W, m, g, target, lab) {
-  const n = aspects.length, C = W - 2 * m, best = new Array(n + 1).fill(Infinity), prev = new Array(n + 1).fill(0);
+// rows in the given order filling the content width; aspects = h / w of each panel;
+// lab: room for letters above each row, hang: room for letters left of the first panel of a row
+function justify(aspects, W, m, g, target, lab, hang = 0) {
+  const n = aspects.length, C = W - 2 * m - hang, best = new Array(n + 1).fill(Infinity), prev = new Array(n + 1).fill(0);
   best[0] = 0;
   const rowH = (i, j) => { let r = 0; for (let k = i; k < j; k++) r += 1 / aspects[k]; return (C - (j - i - 1) * g) / r; };
   for (let j = 1; j <= n; j++) for (let i = j - 1; i >= Math.max(0, j - 8); i--) {
@@ -150,16 +152,16 @@ function justify(aspects, W, m, g, target, lab) {
     let h = rowH(i, j);
     if (r === rows.length - 1 && h > target) h = target;
     y += lab;
-    let x = m;
+    let x = m + hang;
     for (let k = i; k < j; k++) { const w = h / aspects[k]; out[k] = { x, y, w }; x += w + g; }
     y += h + g;
   });
   return out;
 }
 // lines a moving or resizing panel can snap to; rects: [{x, y, w, h}]
-function snapLines(rects, skip, W, H, m, g, lab) {
+function snapLines(rects, skip, W, H, m, g, lab, hang = 0) {
   const xs = [], ys = [];
-  xs.push({ v: m, t: "edge" }, { v: W - m, t: "edge" }, { v: W / 2, t: "center" });
+  xs.push({ v: m + hang, t: "edge" }, { v: W - m, t: "edge" }, { v: W / 2, t: "center" });
   ys.push({ v: m + lab, t: "edge" });
   if (H) ys.push({ v: H - m, t: "edge" });
   rects.forEach((o, j) => {
@@ -229,7 +231,7 @@ const rectsOf = () => spec.panels.map((p, i) => ({ x: +p.x_mm, y: +p.y_mm, w: +p
 let sel = -1, k = 1, guides = [], history = [];
 
 function autoLayout() {
-  const s = spec, pos = justify(P.map((_, i) => aspect(i)), +s.page.width_mm, +s.page.margin_mm, +s.gap_mm, +s.row_height_mm, labelSpace(s));
+  const s = spec, pos = justify(P.map((_, i) => aspect(i)), +s.page.width_mm, +s.page.margin_mm, +s.gap_mm, +s.row_height_mm, labelSpace(s), labelHang(s));
   pos.forEach((r, i) => Object.assign(s.panels[i], { x_mm: r.x, y_mm: r.y, w_mm: r.w }));
 }
 function remember() { history.push(JSON.stringify({ spec, P })); if (history.length > 100) history.shift(); $("bUndo").disabled = false; }
@@ -286,6 +288,12 @@ function draw() {
     if (a.x < -0.05 || a.y < -0.05 || a.x + a.w > W + 0.05 || a.y + a.h > H + 0.05) warn.push(`${spec.panels[i].label || P[i].name} extends beyond the page.`);
     rects.forEach((b, j) => { if (j > i && Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.05 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.05) warn.push(`${spec.panels[i].label || P[i].name} and ${spec.panels[j].label || P[j].name} overlap.`); });
   });
+  if (s.labels.show) spec.panels.forEach((p, i) => {
+    if (!p.label) return;
+    const [lx, ly] = labelBox(p, s.labels);
+    if (lx < -0.05 || ly < -0.05) warn.push(`Letter ${p.label} lies outside the page: move the panel, use Auto layout or a page margin.`);
+  });
+  if (labelHang(s) > +s.gap_mm + 0.05 && rects.length > 1) warn.push(`The gap (${s.gap_mm} mm) is narrower than the letters hang out (${labelHang(s).toFixed(1)} mm): letters may touch the panel to their left.`);
   $("warnings").innerHTML = warn.map(t => `<div class="warn">⚠ ${esc(t)}</div>`).join("");
   updateItemInfo();
 }
@@ -337,7 +345,7 @@ window.addEventListener("pointermove", e => {
   if (!drag) return;
   const s = spec, [mx, my] = pageMM(e), p = s.panels[drag.i], rects = rectsOf(), a = aspect(drag.i);
   const snap = $("snapOn").checked && !e.altKey, thr = Math.min(3, 8 / k);
-  const lines = snapLines(rects, drag.i, +s.page.width_mm, s.page.height_mm ? +s.page.height_mm : 0, +s.page.margin_mm, +s.gap_mm, labelSpace(s));
+  const lines = snapLines(rects, drag.i, +s.page.width_mm, s.page.height_mm ? +s.page.height_mm : 0, +s.page.margin_mm, +s.gap_mm, labelSpace(s), labelHang(s));
   if (drag.resize) {
     const w = Math.max(MIN_W, Math.max(mx - drag.x0, (my - drag.y0) / a));
     const r = snap ? snapResize({ x: drag.x0, y: drag.y0 }, a, w, lines, rects, drag.i, P[drag.i].natural_mm[0], thr) : { w, gx: null, gy: null };

@@ -39,11 +39,13 @@ DEFAULTS = {
     "gap_mm": 3.0,
     "row_height_mm": 60.0,
     "labels": {"show": True, "style": "A", "font": "Arial", "size_pt": 10.0, "bold": True, "color": "#000000",
-               "position": "above", "offset_mm": [0.0, 0.0]},
+               "position": "corner", "offset_mm": [0.0, 0.0]},
     "output": {"basename": "figure", "dpi": 600, "formats": ["pdf", "png"]},
 }
 LABEL_STYLES = ("A", "a", "A.", "a.", "(A)", "(a)")
 LABEL_LINE = 1.15  # label box height in em
+LABEL_HANG = 0.6   # "corner" letters start this far (in em) left of the panel's left edge
+LABEL_POSITIONS = ("corner", "above", "inside")
 
 
 # ------------------------------------------------------------------ panels
@@ -157,8 +159,8 @@ def normalize(spec: dict) -> dict:
         s.setdefault(k, DEFAULTS[k])
     if s["labels"]["style"] not in LABEL_STYLES:
         raise ValueError(f"labels.style must be one of {LABEL_STYLES}")
-    if s["labels"]["position"] not in ("above", "inside"):
-        raise ValueError("labels.position must be above or inside")
+    if s["labels"]["position"] not in LABEL_POSITIONS:
+        raise ValueError(f"labels.position must be one of {LABEL_POSITIONS}")
     if not s.get("panels"):
         raise ValueError("the layout has no panels")
     for p in s["panels"]:
@@ -193,11 +195,15 @@ def label_text(i: int, style: str) -> str:
 
 
 def label_box(p: dict, lab: dict):
-    """Top-left corner of a panel label, in mm (same rule in the assembler)."""
+    """Top-left corner of a panel label, in mm (same rule in the assembler). "corner": above the
+    panel and hanging a little to the left of it; "above": above, flush with the left edge;
+    "inside": in the panel's top-left corner. offset_mm moves it further."""
     size_mm = float(lab["size_pt"]) * PT_MM
     dx, dy = (lab.get("offset_mm") or [0, 0])[:2]
-    y = float(p["y_mm"]) + float(dy) - (size_mm * LABEL_LINE if lab["position"] == "above" else 0.0)
-    return float(p["x_mm"]) + float(dx), y
+    pos = lab["position"]
+    y = float(p["y_mm"]) + float(dy) - (size_mm * LABEL_LINE if pos in ("above", "corner") else 0.0)
+    x = float(p["x_mm"]) + float(dx) - (size_mm * LABEL_HANG if pos == "corner" else 0.0)
+    return x, y
 
 
 def page_height(s: dict, rects) -> float:
