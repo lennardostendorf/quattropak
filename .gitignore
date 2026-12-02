@@ -1,0 +1,39 @@
+# macOS / editors / tools
+.DS_Store
+.claude/
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# quattropak outputs (contain tissue images)
+*_composer.html
+*_panels/
+*.spec.json
+*_legend.txt
+figures/
+
+# input data: never commit images, masks or cell tables
+data/
+sample_data/
+vollmilch_out/
+*.qptiff
+*.ome.tif
+*.ome.tiff
+*.tif
+*.tiff
+*.svs
+*.ndpi
+*.czi
+*.geojson
+*.parquet

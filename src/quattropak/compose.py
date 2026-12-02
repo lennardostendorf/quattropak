@@ -1,0 +1,258 @@
+"""Builds the composer: one self-contained HTML file (no server, no internet) with a downsampled
+copy of every channel of the region, in which channels, colours, display ranges, inset, panels,
+labels, scale bar and cell display are chosen. "Save figure.json" downloads the spec that
+`quattropak render` turns into the figure."""
+from __future__ import annotations
+
+import base64
+import gzip
+import hashlib
+import json
+import logging
+import time
+from importlib import resources
+from pathlib import Path
+
+import numpy as np
+
+from . import __version__
+from .cells import (Mask, cmap_lut, column_kinds, load_tables, resize_labels, xy_columns)
+from .geometry import geometry_bbox, pick_geojson, polygon_mask, polygon_rings
+from .image import area_resize, auto_range, channel_stats, default_color, open_image
+from .spec import CMAPS, DEFAULTS, normalize, store_path
+
+log = logging.getLogger("quattropak")
+
+
+def _chunk(arr: np.ndarray) -> tuple[dict, str]:
+    arr = np.ascontiguousarray(arr)
+    raw = gzip.compress(arr.tobytes(), compresslevel=6, mtime=0)
+    return {"dtype": arr.dtype.name, "length": int(arr.size)}, base64.b64encode(raw).decode("ascii")
+
+
+def _preview_dtype(a: np.ndarray, src_dtype) -> np.ndarray:
+    if np.issubdtype(src_dtype, np.integer) and a.max(initial=0) <= 65535 and a.min(initial=0) >= 0:
+        return np.round(a).astype(np.uint16)
+    return a.astype(np.float32)
+
+
+def preview_shape(w: int, h: int, max_px: int):
+    f = max(1.0, max(w, h) / max_px)
+    return max(1, int(round(h / f))), max(1, int(round(w / f)))
+
+
+def initial_spec(img, image_path, region, channels=None, inset=None, cells=None, stats=None) -> dict:
+    names = channels or []
+    if not names:  # nuclear stain plus the next two channels
+        nuc = [c for c in img.channel_names if c.lower() in ("dapi", "hoechst", "dna", "dna1", "nuclei")]
+        rest = [c for c in img.channel_names if c not in nuc]
+        names = nuc[:1] + rest[: 3 - len(nuc[:1])]
+    chans = []
+    for i, n in enumerate(names):
+        n = img.channel_names[img.channel_index(n)]
+        lo, hi = auto_range(stats[n])
+        chans.append({"name": n, "label": n, "color": default_color(n, i), "min": lo, "max": hi, "gamma": 1.0})
+    spec = {"spec_version": 1, "quattropak": __version__,
+            "image": {"path": store_path(image_path), "channels": list(img.channel_names),
+                      "shape": [img.n_channels, img.height, img.width], "pixel_size_um": img.pixel_size_um},
+            "region": region, "channels": chans}
+    if inset:
+        spec["inset"] = inset
+    if cells:
+        spec["cells"] = cells
+    return spec
+
+
+def build_composer(image_path=None, out_path=None, region_geojson=None, region_name=None, inset_geojson=None,
+                   inset_name=None, mask_path=None, mask_offset=None, tables=(), id_column=None, sample=None,
+                   channels=None, spec=None, spec_path=None, preview_px=1000, root=None, region=None) -> Path:
+    t0 = time.time()
+    from .spec import resolve_path
+
+    if spec is not None:  # re-open a saved spec
+        spec = normalize(spec)
+        image_path = resolve_path(spec["image"]["path"], spec_path, root)
+    img = open_image(image_path)
+    if not img.pixel_size_um:
+        raise ValueError(f"{image_path}: no pixel size in the file")
+    W, H = img.width, img.height
+
+    # region
+    if spec is not None:
+        region = spec["region"]
+    elif region is not None:  # e.g. from vollmilch's meta.json
+        region = dict(region)
+    elif region_geojson:
+        name, geom = pick_geojson(region_geojson, region_name)
+        region = {"type": "polygon", "name": name, "source": f"{Path(region_geojson).name}#{name}",
+                  "geometry": geom, "bbox_px": geometry_bbox(geom, W, H)}
+    else:
+        region = {"type": "full"}
+    region = {**DEFAULTS["region"], **region}
+    if region["type"] == "polygon":
+        bbox = geometry_bbox(region["geometry"], W, H)
+        region["bbox_px"] = bbox
+        geom = region["geometry"]
+    elif region["type"] == "bbox":
+        bbox = [int(v) for v in region["bbox_px"]]
+        geom = None
+    else:
+        bbox, geom = [0, 0, W, H], None
+    x0, y0, x1, y1 = bbox
+    rw, rh = x1 - x0, y1 - y0
+    ph, pw = preview_shape(rw, rh, preview_px)
+    log.info("region %d x %d px -> preview %d x %d px, %d channels", rw, rh, pw, ph, img.n_channels)
+
+    pmask = polygon_mask(geom, bbox, (ph, pw)) if geom is not None else None
+    scripts = []
+    chunks = {}
+
+    def add(key, arr):
+        meta, b64 = _chunk(arr)
+        chunks[key] = meta
+        scripts.append(f'<script type="application/octet-stream" id="d:{key}">{b64}</script>')
+
+    stats, autos = {}, {}
+    big = rw * rh > 25_000_000  # very large regions: statistics from a 4x preview, not every pixel
+    sshape = preview_shape(rw, rh, 4 * preview_px) if big else None
+    for ci, name in enumerate(img.channel_names):
+        a = img.read(ci, bbox, sshape)
+        st = channel_stats(a[polygon_mask(geom, bbox, a.shape)] if geom is not None else a)
+        stats[name] = st
+        autos[name] = auto_range(st)
+        add(f"ch:{ci}", _preview_dtype(area_resize(a, (ph, pw)), img.dtype))
+    if pmask is not None:
+        add("pmask", pmask.astype(np.uint8))
+
+    # inset given at compose time: embed it at (up to) full resolution
+    inset = spec["inset"] if spec is not None else None
+    if inset_geojson:
+        iname, igeom = pick_geojson(inset_geojson, inset_name)
+        inset = {"bbox_px": geometry_bbox(igeom, W, H), "source": f"{Path(inset_geojson).name}#{iname}"}
+    detail = None
+    if inset:
+        ib = [max(0, int(inset["bbox_px"][0])), max(0, int(inset["bbox_px"][1])),
+              min(W, int(inset["bbox_px"][2])), min(H, int(inset["bbox_px"][3]))]
+        dh, dw = preview_shape(ib[2] - ib[0], ib[3] - ib[1], max(preview_px, 800))
+        for ci in range(img.n_channels):
+            add(f"in:{ci}", _preview_dtype(img.read(ci, ib, (dh, dw)), img.dtype))
+        if geom is not None:
+            add("in:pmask", polygon_mask(geom, ib, (dh, dw)).astype(np.uint8))
+        detail = {"bbox": ib, "w": dw, "h": dh}
+
+    # cells
+    cells_meta = None
+    cells_spec = spec["cells"] if spec is not None else None
+    if spec is not None and cells_spec:
+        mask_path = resolve_path(cells_spec["mask"]["path"], spec_path, root) if cells_spec.get("mask") else None
+        mask_offset = cells_spec["mask"].get("offset_px") if cells_spec.get("mask") else None
+        tables = [resolve_path(t, spec_path, root) for t in cells_spec.get("tables") or []]
+        id_column, sample = cells_spec.get("id_column"), cells_spec.get("sample")
+    if mask_path or tables:
+        mask = Mask(mask_path, (H, W), mask_offset) if mask_path else None
+        df = load_tables(list(tables), id_column, sample) if tables else None
+        cells_meta = {"has_mask": mask is not None, "has_table": df is not None}
+        if mask is not None:
+            lab = mask.crop(bbox)
+            mx = int(lab.max())
+            plab = resize_labels(lab, (ph, pw))
+            add("lab", plab.astype(np.uint16 if mx < 65536 else np.uint32))
+            in_bbox = np.unique(lab)
+            in_bbox = in_bbox[in_bbox > 0]
+            inside = in_bbox
+            if geom is not None:
+                inside = np.unique(np.where(polygon_mask(geom, bbox, lab.shape), lab, 0))
+                inside = inside[inside > 0]
+            cells_meta["max_label"] = int(mask.lab.max())
+            if detail:
+                ib = detail["bbox"]
+                add("in:lab", resize_labels(mask.crop(ib), (detail["h"], detail["w"])).astype(np.uint32))
+        if df is not None:
+            xc, yc = xy_columns(df, cells_spec.get("x_column") if cells_spec else None,
+                                cells_spec.get("y_column") if cells_spec else None)
+            if mask is not None:
+                sel = df.index.isin(in_bbox)
+                flag = np.isin(df.index[sel], inside)
+            elif xc is not None:
+                x, y = df[xc].to_numpy(float), df[yc].to_numpy(float)
+                sel = (x >= x0) & (x < x1) & (y >= y0) & (y < y1)
+                flag = np.ones(int(sel.sum()), bool)
+                if geom is not None:
+                    from shapely import contains_xy
+                    from shapely.geometry import shape
+
+                    flag = contains_xy(shape(geom), x[sel], y[sel])
+            else:
+                raise ValueError("the cell table has no x/y columns and there is no mask: nothing to draw")
+            d = df[sel]
+            add("cells:id", d.index.to_numpy(np.int64).astype(np.uint32))
+            add("cells:inside", flag.astype(np.uint8))
+            if xc is not None:
+                add("cells:x", (d[xc].to_numpy(np.float32) - x0))
+                add("cells:y", (d[yc].to_numpy(np.float32) - y0))
+                cells_meta["xy"] = [xc, yc]
+            cols = []
+            kinds = column_kinds(d)
+            skip = {xc, yc, "object_id", "label", "cell_id", "sample", "image"}
+            for k, kind in kinds.items():
+                if k in skip:
+                    continue
+                if kind == "cluster":
+                    v = d[k].astype(str).where(d[k].notna(), None)
+                    levels = sorted(set(x for x in v if x is not None),
+                                    key=lambda s: (0, float(s), s) if _isnum(s) else (1, 0.0, s.lower()))
+                    lut = {lv: i for i, lv in enumerate(levels)}
+                    codes = np.array([lut[x] if x is not None else 65535 for x in v], np.uint16)
+                    key = f"cells:c:{len(cols)}"
+                    add(key, codes)
+                    cols.append({"name": str(k), "kind": "cluster", "levels": levels, "key": key})
+                else:
+                    key = f"cells:n:{len(cols)}"
+                    add(key, d[k].to_numpy(np.float32))
+                    cols.append({"name": str(k), "kind": "marker", "key": key})
+            cells_meta["columns"] = cols
+            cells_meta["n"] = int(len(d))
+            log.info("cells: %d in the region, %d columns", len(d), len(cols))
+        if cells_spec is None:
+            cells_spec = {"mask": {"path": store_path(mask_path), **({"offset_px": list(mask.offset)} if mask is not None else {})}
+                          if mask_path else None,
+                          "tables": [store_path(t) for t in tables], "id_column": id_column, "sample": sample}
+            if mask is None:
+                cells_spec["style"] = "dots"
+
+    if spec is None:
+        spec = initial_spec(img, image_path, region, channels, inset, cells_spec, stats)
+    if cells_spec is not None and not spec.get("cells"):
+        spec["cells"] = cells_spec
+
+    rings = []
+    if geom is not None:
+        rings = [(r - (x0, y0)).round(2).tolist() for r in polygon_rings(geom)]
+    cmaps = {n: np.round(cmap_lut(n) * 255).astype(int).ravel().tolist() for n in CMAPS}
+    rid = hashlib.sha1(f"{Path(image_path).name}|{bbox}|{img.channel_names}".encode()).hexdigest()[:12]
+    manifest = {
+        "version": __version__, "created": time.strftime("%Y-%m-%d %H:%M"), "id": rid,
+        "image": {"name": Path(image_path).name, **img.describe()},
+        "bbox": bbox, "preview": {"w": pw, "h": ph}, "rings": rings,
+        "stats": stats, "auto": autos, "chunks": chunks, "detail": detail, "cells": cells_meta,
+        "cmaps": cmaps, "defaults": DEFAULTS, "spec": spec,
+    }
+    tpl = resources.files("quattropak").joinpath("composer/composer.html").read_text(encoding="utf-8")
+    title = f"quattropak · {Path(image_path).name}" + (f" · {region.get('name')}" if region.get("name") else "")
+    html = (tpl.replace("__TITLE__", title.replace("<", "&lt;"))
+               .replace("/*__MANIFEST__*/null", json.dumps(manifest, allow_nan=False).replace("</", "<\\/"))
+               .replace("<!--__DATA__-->", "\n".join(scripts)))
+    out_path = Path(out_path) if out_path else Path(f"{Path(image_path).name.split('.')[0]}_composer.html")
+    out_path.write_text(html, encoding="utf-8")
+    img.close()
+    log.info("composer written: %s (%.1f MB, %.0f s). Open it in a browser.", out_path, out_path.stat().st_size / 1e6,
+             time.time() - t0)
+    return out_path
+
+
+def _isnum(s: str) -> bool:
+    try:
+        float(s)
+        return True
+    except ValueError:
+        return False

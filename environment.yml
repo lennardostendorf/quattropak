@@ -1,0 +1,10 @@
+# mamba env create -f environment.yml && mamba activate quattropak
+# quattropak also installs into the vollmilch environment: pip install "quattropak @ git+https://github.com/lennardostendorf/quattropak"
+name: quattropak
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - -e .[test]

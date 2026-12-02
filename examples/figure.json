@@ -1,0 +1,184 @@
+{
+ "image": {
+  "path": "data/slide.ome.tif",
+  "channels": [
+   "DAPI",
+   "CD3",
+   "CD20",
+   "CD68"
+  ],
+  "shape": [
+   4,
+   5000,
+   6000
+  ],
+  "pixel_size_um": 0.325
+ },
+ "region": {
+  "type": "polygon",
+  "blank_outside": true,
+  "outline": false,
+  "outline_color": "#ffffff",
+  "outline_width_pt": 0.75,
+  "name": "Biopsy_1",
+  "source": "regions.geojson#Biopsy_1",
+  "geometry": {
+   "type": "Polygon",
+   "coordinates": [
+    [
+     [
+      1000,
+      800
+     ],
+     [
+      3000,
+      820
+     ],
+     [
+      3100,
+      2600
+     ],
+     [
+      1100,
+      2500
+     ],
+     [
+      1000,
+      800
+     ]
+    ]
+   ]
+  },
+  "bbox_px": [
+   1000,
+   800,
+   3100,
+   2600
+  ]
+ },
+ "view": {
+  "rotate": 90,
+  "flip": false
+ },
+ "channels": [
+  {
+   "name": "DAPI",
+   "label": "DAPI",
+   "color": "#3d6bff",
+   "min": 0,
+   "max": 40000,
+   "gamma": 1.0
+  },
+  {
+   "name": "CD3",
+   "label": "CD3",
+   "color": "#00e05a",
+   "min": 0,
+   "max": 30000,
+   "gamma": 1.0
+  },
+  {
+   "name": "CD20",
+   "label": "CD20 (B cells)",
+   "color": "#ff3df2",
+   "min": 0,
+   "max": 25000,
+   "gamma": 0.8
+  },
+  {
+   "name": "CD68",
+   "label": "CD68",
+   "color": "#ffd500",
+   "min": 0,
+   "max": 30000,
+   "gamma": 1.0
+  }
+ ],
+ "panels": {
+  "singles": "right",
+  "singles_columns": 0,
+  "singles_color": "channel",
+  "singles_names": true
+ },
+ "inset": {
+  "placement": "side",
+  "size": 0.38,
+  "box_color": "#ffffff",
+  "box_width_pt": 1.0,
+  "connectors": true,
+  "scalebar_um": 0,
+  "bbox_px": [
+   1800,
+   1400,
+   2100,
+   1650
+  ],
+  "source": "drawn"
+ },
+ "cells": {
+  "color_by": "cluster",
+  "column": "population",
+  "style": "fill",
+  "palette": {
+   "T cells": "#00e05a",
+   "B cells": "#ff3df2",
+   "Macrophages": "#ffd500"
+  },
+  "cmap": "viridis",
+  "vmin": null,
+  "vmax": null,
+  "outline_color": "#ffffff",
+  "outline_width_pt": 0.35,
+  "boundaries": false,
+  "alpha": 0.7,
+  "dot_size_pt": 2.0,
+  "show_image": true,
+  "panel": "separate",
+  "legend": true,
+  "id_column": null,
+  "x_column": null,
+  "y_column": null,
+  "sample": "Biopsy_1",
+  "mask": {
+   "path": "vollmilch_out/samples/Biopsy_1/cell_labels.tif",
+   "offset_px": [
+    1000,
+    800
+   ]
+  },
+  "tables": [
+   "vollmilch_out/samples/Biopsy_1/cells.parquet",
+   "vollmilch_out/export/gates/classes.csv"
+  ]
+ },
+ "output": {
+  "basename": "figure2",
+  "width_mm": 180,
+  "dpi": 600,
+  "formats": [
+   "pdf",
+   "png"
+  ]
+ },
+ "labels": {
+  "position": "right"
+ },
+ "scalebar": {
+  "show": true,
+  "length_um": 0,
+  "position": "bottom-right",
+  "color": "#ffffff",
+  "thickness_pt": 2.0,
+  "text": true,
+  "singles": false
+ },
+ "style": {
+  "background": "white",
+  "side_fill": "black",
+  "font": "Arial",
+  "font_size_pt": 7.0,
+  "gap_mm": 1.0
+ },
+ "spec_version": 1,
+ "quattropak": "0.1.0"
+}

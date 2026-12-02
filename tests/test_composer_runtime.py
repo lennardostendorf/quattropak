@@ -1,0 +1,179 @@
+"""Runs the composer's real script (with its embedded data) in Deno or Node against a stub DOM:
+every layout / cell option must draw without errors, and the preview's main panel must equal
+the Python composite of the same preview data."""
+import base64
+import gzip
+import json
+import re
+import subprocess
+
+import numpy as np
+import pytest
+
+from quattropak.compose import build_composer
+from quattropak.geometry import View
+from quattropak.render import cells_in_region, composite, legend_info
+from quattropak.cells import Mask, load_tables
+from quattropak.spec import normalize
+from test_layout import _js_runtime
+
+STUB = r"""
+const DATA = __DATA__;
+function recCtx(canvas) {
+  const calls = { text: [], images: 0 };
+  canvas._calls = calls;
+  return new Proxy({}, {
+    get(t, k) {
+      if (k === "createImageData") return (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+      if (k === "putImageData") return (im) => { canvas._image = im; };
+      if (k === "fillText") return (s) => calls.text.push(String(s));
+      if (k === "drawImage") return () => { calls.images++; };
+      if (k in t) return t[k];
+      return () => {};
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+}
+function stub(name) {
+  const props = {};
+  const p = new Proxy(function () {}, {
+    get(t, k) {
+      if (k in props) return props[k];
+      if (typeof k === "symbol") return k === Symbol.toPrimitive ? () => "" : undefined;
+      if (k === "value") return "";
+      if (k === "then") return undefined;
+      if (k === "classList") return (props[k] = { toggle() {}, add() {}, remove() {}, contains() { return false; } });
+      if (k === "style" || k === "dataset") return (props[k] = {});
+      if (k === "querySelectorAll") return () => [];
+      if (k === "querySelector") return (s) => stub(name + " " + s);
+      if (k === "clientWidth") return 1200;
+      if (k === "getBoundingClientRect") return () => ({ left: 0, top: 0, width: 1200, height: 800 });
+      if (k === "getContext") return () => (props._ctx || (props._ctx = recCtx(p)));
+      if (k === "contains") return () => false;
+      if (k === "textContent" && DATA[name] !== undefined) return DATA[name];
+      return (props[k] = stub(name + "." + String(k)));
+    },
+    set(t, k, v) { props[k] = v; return true; },
+    apply() { return stub(name + "()"); },
+  });
+  return p;
+}
+const els = {};
+globalThis.document = {
+  getElementById: (id) => els[id] || (els[id] = stub(id)),
+  createElement: (tag) => stub("<" + tag + ">"),
+  querySelectorAll: () => [],
+  body: stub("body"),
+};
+globalThis.window = globalThis;
+globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
+globalThis.ResizeObserver = class { observe() {} };
+globalThis.alert = () => {}; globalThis.confirm = () => true;
+try { globalThis.localStorage.getItem("x"); } catch (e) { globalThis.localStorage = { getItem() { return null; }, setItem() {} }; }
+"""
+
+TEST = r"""
+const rec = [];
+const _tc = toCanvas;
+toCanvas = (rgb, w, h) => { rec.push({ w, h, rgb }); return _tc(rgb, w, h); };
+for (let i = 0; i < 300 && !lastLay; i++) await new Promise((r) => setTimeout(r, 20));
+if (!lastLay) throw new Error("composer did not start");
+await new Promise((r) => setTimeout(r, 50));
+const out = { errors: [] };
+// 1. main panel pixels, rotated and mirrored, cells off
+spec.view.rotate = 90; spec.view.flip = true; spec.cells = null;
+rec.length = 0; await drawAll();
+out.main = { w: rec[0].w, h: rec[0].h, rgb: Array.from(rec[0].rgb) };
+out.spec1 = cleanSpec();
+// 2. many option combinations
+const scen = [
+  ["singles right", (s) => { s.panels.singles = "right"; }],
+  ["singles below 2 cols, grey", (s) => { s.panels.singles = "below"; s.panels.singles_columns = 2; s.panels.singles_color = "gray"; }],
+  ["labels left, black page", (s) => { s.labels.position = "left"; s.style.background = "black"; s.style.side_fill = "none"; }],
+  ["labels overlay, outline", (s) => { s.labels.position = "overlay"; s.region.outline = true; }],
+  ["inset side 180", (s) => { s.view.rotate = 180; s.inset.placement = "side"; }],
+  ["inset corner 270 redrawn", (s) => { s.view.rotate = 270; s.inset.placement = "bottom-left"; s.inset.bbox_px = [40, 50, 90, 140]; }],
+  ["no inset, no scalebar text", (s) => { s.inset = null; s.scalebar.text = false; s.scalebar.singles = true; s.panels.singles = "right"; }],
+  ["cells outline", (s) => { s.cells.color_by = "none"; s.cells.style = "outline"; }],
+  ["cells cluster fill", (s) => { s.cells.color_by = "cluster"; s.cells.column = "cluster"; s.cells.style = "fill"; s.cells.boundaries = true; s.cells.palette = { other: "" }; }],
+  ["cells marker separate", (s) => { s.cells.color_by = "marker"; s.cells.column = "CD3:cell:mean"; s.cells.style = "outline"; s.cells.panel = "separate"; s.cells.show_image = false; s.cells.cmap = "magma"; }],
+  ["cells dots", (s) => { s.cells.color_by = "cluster"; s.cells.column = "cluster"; s.cells.style = "dots"; s.view.flip = true; }],
+  ["no channels, cells only", (s) => { s.channels = []; s.cells.show_image = false; s.cells.color_by = "none"; }],
+  ["region not blanked", (s) => { s.region.blank_outside = false; s.cells.color_by = "cluster"; s.cells.column = "cluster"; }],
+];
+for (const [name, f] of scen) {
+  try {
+    spec = clone(BASE);
+    if (!spec.cells) spec.cells = merge(M.defaults.cells_defaults, {});
+    f(spec);
+    await drawAll();
+    if (!lastLay) throw new Error("no layout");
+  } catch (e) { out.errors.push(name + ": " + (e.stack || e)); }
+}
+// 3. column preparation in the UI: palette and marker range
+spec = clone(BASE); spec.cells.color_by = "cluster"; spec.cells.column = "cluster"; prepareColumn();
+await new Promise((r) => setTimeout(r, 100));
+out.palette = spec.cells.palette;
+spec.cells.palette.other = ""; spec.cells.legend = true;
+out.legendCluster = legendInfo();
+spec.cells.color_by = "marker"; spec.cells.column = "CD3:cell:mean"; prepareColumn();
+await new Promise((r) => setTimeout(r, 100));
+out.vrange = [spec.cells.vmin, spec.cells.vmax];
+spec.cells.vmin = null; spec.cells.vmax = null;
+out.legendMarker = legendInfo();
+console.log(JSON.stringify(out));
+"""
+
+
+def _chunks(html):
+    out = {}
+    for key, b64 in re.findall(r'<script type="application/octet-stream" id="d:([^"]+)">([^<]*)</script>', html):
+        out[key] = gzip.decompress(base64.b64decode(b64))
+    return out
+
+
+@pytest.mark.skipif(_js_runtime() is None, reason="needs deno or node")
+def test_composer_runs(data, tmp_path):
+    out = build_composer("img.ome.tif", "c.html", region_geojson="regions.geojson", region_name="R1",
+                         inset_geojson="regions.geojson", inset_name="zoom", mask_path="labels.tif",
+                         tables=["cells.csv"], channels=["DAPI", "CD3"], preview_px=120)
+    html = out.read_text()
+    man = json.loads(re.search(r"const M = (\{.*?\});\n", html, re.S).group(1))
+    script = re.search(r'<script>\n("use strict";.*)</script>', html, re.S).group(1)
+    data_map = {f"d:{k}": v for k, v in re.findall(r'id="d:([^"]+)">([^<]*)</script>', html)}
+    js = STUB.replace("__DATA__", json.dumps(data_map)) + script.replace('"use strict";', "", 1) + TEST
+    f = tmp_path / "run.mjs"
+    f.write_text(js)
+    res = subprocess.run([*_js_runtime(), str(f)], capture_output=True, text=True, timeout=120)
+    assert res.returncode == 0, res.stderr[-3000:]
+    r = json.loads(res.stdout.strip().splitlines()[-1])
+    assert r["errors"] == [], "\n".join(r["errors"])
+
+    # main panel = Python composite of the same preview data, rotated 90 and mirrored
+    ch = _chunks(html)
+    pw, ph = man["preview"]["w"], man["preview"]["h"]
+    spec = normalize(r["spec1"])
+    planes = [np.frombuffer(ch[f"ch:{man['image']['channels'].index(c['name'])}"], np.uint16).reshape(ph, pw).astype(np.float32)
+              for c in spec["channels"]]
+    pm = np.frombuffer(ch["pmask"], np.uint8).reshape(ph, pw).astype(bool)
+    planes = [np.where(pm, a, 0) for a in planes]
+    want = View(pw, ph, 90, True).array(composite(planes, spec["channels"]))
+    got = np.asarray(r["main"]["rgb"], np.float32).reshape(r["main"]["h"], r["main"]["w"], 3)
+    assert np.allclose(got, want, atol=1e-5)
+
+    # palette, marker range and legends agree with the renderer
+    df = load_tables(["cells.csv"])
+    assert set(r["palette"]) == set(df["cluster"].unique())
+    s = json.loads(json.dumps(man["spec"]))
+    s["cells"].update({"color_by": "cluster", "column": "cluster", "palette": {**r["palette"], "other": ""}, "legend": True})
+    s = normalize(s)
+    mask = Mask("labels.tif", (300, 400))
+    geom = s["region"]["geometry"]
+    bbox = tuple(s["region"]["bbox_px"])
+    reg = cells_in_region(s, df, mask, bbox, geom)
+    py = legend_info(s, reg)
+    assert py["entries"] == r["legendCluster"]["entries"] and py["colors"] == r["legendCluster"]["colors"]
+    s["cells"].update({"color_by": "marker", "column": "CD3:cell:mean", "vmin": None, "vmax": None})
+    py = legend_info(s, reg)
+    assert py["ticks"] == r["legendMarker"]["ticks"]
+    assert np.allclose(r["vrange"], py["range"], rtol=1e-3)

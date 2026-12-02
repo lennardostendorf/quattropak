@@ -1,0 +1,126 @@
+# quattropak
+
+Publication-ready figures from multiplex histology images, made reproducible. A sister project of [vollmilch](https://github.com/lennardostendorf/vollmilch).
+
+1. `quattropak compose` writes a **composer**: one HTML file, opened in any browser, with no server and no internet connection needed. In it you choose channels, colours and display ranges, an inset, single-channel panels, channel names, a scale bar and how cells are shown. The preview shows the figure at its printed proportions.
+2. **Save figure.json** downloads every choice as a small JSON file, the *figure spec*.
+3. `quattropak render figure.json` builds the figure from the full-resolution image as PDF, SVG, PNG or TIFF. The same spec always gives the same figure: keep it with the figure, put it in the paper's repository, or change one value and render again.
+
+**Status: alpha (0.1.0).** Please report problems and suggestions as GitHub issues.
+
+## Install
+
+Python 3.10–3.12. quattropak installs into the vollmilch environment too:
+
+```bash
+pip install "quattropak @ git+https://github.com/lennardostendorf/quattropak"
+quattropak --version
+```
+
+or on its own: `mamba create -n quattropak python=3.12 -y && mamba activate quattropak`, then the same `pip install`.
+
+## Quick start
+
+```bash
+quattropak inspect data/slide.ome.tif --geojson data/regions.geojson   # channels, size, pixel size, region names
+
+quattropak compose data/slide.ome.tif \
+    --region data/regions.geojson --region-name Biopsy_1 \
+    --inset data/regions.geojson --inset-name zoom \
+    --channels DAPI,CD3,CD20,CD68 -o fig2_composer.html
+# open fig2_composer.html, set everything up, click "Save figure.json"
+
+quattropak render figure.json -o figures/fig2            # -> figures/fig2.pdf, .png, ...
+quattropak compose figure.json                           # open a saved spec again
+```
+
+Run the commands from your project folder: image paths are written into the spec relative to the folder you run `compose` in. `render` looks for them relative to that folder, then next to the spec, then under `--root`. It checks that the image it finds has the channels and size recorded in the spec.
+
+**With vollmilch:** `quattropak compose --vollmilch vollmilch_out --sample Biopsy_1` takes the image, the region outline, the cell mask (`cell_labels.tif`) and the cell tables (`cells.parquet`, plus the Leiden clusters of every embedding) of that sample. Add gated populations with `--cells vollmilch_out/export/<gates>/classes.csv`.
+
+## What a figure can contain
+
+```
+┌────────────┬────────┬────────────┬───────┬──────┬──────┐
+│            │        │            │ DAPI  │      │      │
+│ composite  │ inset  │ cells      │ CD3   │single│single│
+│            │        │ (separate) │ CD20  ├──────┼──────┤
+│      ─100µm│   ─10µm│            │ ■ T   │single│single│
+└────────────┴────────┴────────────┴───────┴──────┴──────┘
+  main panel  optional optional     names   single channels
+                                    legend  (right or below)
+```
+
+- **Region**: the whole image, or one polygon of a QuPath GeoJSON (*File ▸ Export objects as GeoJSON*). The figure shows the polygon's bounding box. Pixels outside the polygon are blanked (on by default, as in vollmilch), and the outline can be drawn.
+- **Channels**: any number, each with a colour, a black and white point (raw intensities), a gamma (shown value = scaled value^gamma, so gamma < 1 brightens faint signal) and the name printed in the figure. Colours are mixed additively on black. Every panel uses the same display range for a channel. *Auto* sets black 0 and white = 95th percentile of the positive pixels for background-subtracted channels (mostly exact zeros, such as MELC). Other channels get the 1st and 99.5th percentile.
+- **Inset**: drag a box on the main image in the composer, or give `--inset`. Shown beside the image (with connecting lines) or in a corner of it. Its pixels are the image's own: enlarged without smoothing, so the resolution is honest.
+- **Single channels**: one panel per channel, in its colour or in grey, right of the image or below it, with its name.
+- **Channel names** in their colours, in a column beside the image (black, white or page colour) or on the image.
+- **Scale bar** on the main image, the inset (its own length) and optionally on the single channels. 0 µm picks a round length of about a quarter of the panel.
+- **Rotation** by 90° steps and mirroring.
+- **Cells** (cellular mode), from a cell mask and/or cell tables:
+  - outlines of every cell,
+  - cells coloured by a **cluster / category** column (Leiden, gated population, …). Every category has a colour and can be hidden. A legend lists the shown categories.
+  - cells coloured by a **marker intensity** or any numeric column, with a colour map (viridis, magma, …), a range and a colour bar,
+  - drawn as filled cells (optionally outlined), outlines or dots (dots need only x/y columns, no mask),
+  - on the main image (over the composite or on black) or as a separate panel beside it.
+
+Each `render` also writes `<name>_legend.txt` (pixel size, region, channels with colours and display ranges, scale bar lengths, inset size and magnification: the facts a figure legend or methods section needs) and `<name>.spec.json`, the complete spec that was used. PNG and PDF also carry the spec in their metadata.
+
+## Cell masks and tables
+
+- **Mask**: a TIFF with one integer per cell (0 = background), such as Cellpose, Mesmer or vollmilch output. If it covers only part of the image, give the position of its top-left pixel with `--mask-offset X0,Y0`. vollmilch's `meta.json` next to the mask is read automatically.
+- **Tables** (`--cells`, repeatable): CSV, TSV or Parquet, one row per cell, joined on the cell id: `object_id`, `label`, `cell_id` (vollmilch's `<sample>:<id>` is understood), or `--id-column`. Text columns become categories, numeric columns markers. When a column name appears in several tables, the later ones get the file name appended, e.g. `leiden (immune)`. `--sample` keeps one sample's rows of a multi-sample table.
+- Dots without a mask use `x_px`/`y_px`, `x`/`y`, `X_centroid`/`Y_centroid` or `Centroid X px`/`Centroid Y px`, in image pixels.
+
+## Output
+
+```bash
+quattropak render figure.json                            # formats from the spec, next to the spec
+quattropak render figure.json -o figures/fig2.pdf        # one format, from the extension
+quattropak render figure.json --format pdf,svg,png,tiff --dpi 600 --width-mm 180
+quattropak render figure.json --panels                   # also every panel as a PNG, e.g. to rearrange in Illustrator
+```
+
+- Width in mm (85 / 120 / 180 are common journal column widths); the height follows from the layout.
+- Images are read at the resolution the output needs (dpi × printed size), from a pyramid level when the file has one. A large region is therefore not loaded at full resolution. The resolution is never more than the image has.
+- In PDF and SVG, text stays text (TrueType, editable) and lines and scale bars are vectors. The default font is Arial (falls back to Helvetica, Liberation Sans, DejaVu Sans), 7 pt.
+
+## The figure spec
+
+A JSON file; see [`examples/figure.json`](examples/figure.json) for a complete one. You can edit it by hand: unset values take the defaults below, and `render` checks every value.
+
+| key | content |
+|---|---|
+| `image` | `path`, plus `channels`, `shape`, `pixel_size_um` as recorded at compose time (checked at render time) |
+| `region` | `type`: `full`, `bbox` (`bbox_px` = `[x0, y0, x1, y1]`) or `polygon` (`geometry` = GeoJSON, stored in the spec); `blank_outside`, `outline`, `outline_color`, `outline_width_pt` |
+| `view` | `rotate` 0/90/180/270 (clockwise), `flip` |
+| `channels` | list of `{name, label, color, min, max, gamma}`, in figure order |
+| `panels` | `singles`: `none`/`right`/`below`; `singles_columns` (0 = auto); `singles_color`: `channel`/`gray`; `singles_names` |
+| `labels` | `position`: `right`/`left`/`overlay`/`none` |
+| `scalebar` | `show`, `length_um` (0 = auto), `position` (corner), `color`, `thickness_pt`, `text`, `singles` |
+| `inset` | `null` or `{bbox_px, placement: side or a corner, size, box_color, box_width_pt, connectors, scalebar_um}` |
+| `cells` | `null` or `{mask: {path, offset_px}, tables, id_column, sample, color_by: none/cluster/marker, column, style: fill/outline/dots, palette, cmap, vmin, vmax, alpha, outline_color, outline_width_pt, boundaries, dot_size_pt, show_image, panel: overlay/separate, legend}` |
+| `style` | `background` (page and gaps: `white`/`black`), `side_fill` (name column: `black`/`white`/`none`), `font`, `font_size_pt`, `gap_mm` |
+| `output` | `basename`, `width_mm`, `dpi`, `formats` |
+
+Paths in `image` and `cells` are file paths; everything else is in the spec itself, including the region outline, so a spec needs only the image (and cell files) to render.
+
+## The composer
+
+- Preview: every channel of the region, reduced to `--preview-px` (default 1000 px on the long side) and embedded in the HTML. Larger values give a sharper preview and a bigger file: about 2 bytes × pixels × channels before compression, much less for background-subtracted data.
+- Display ranges: drag on a channel's histogram (left handle black, right handle white), use the sliders (square-root scale, for fine control of faint signal), or type values.
+- An inset given with `--inset`, or present in a re-opened spec, is embedded at full resolution. One drawn in the composer is previewed from the reduced image until you save the spec and run `quattropak compose figure.json`.
+- Settings are kept in the browser between visits (per image and region). *Reset* returns to the starting settings, *Load spec…* applies a saved spec to the same image.
+- The preview places panels, text and lines with the same arithmetic as the renderer, and the same colour mixing (tests compare the two). Text widths are estimated, so the exact position of long labels may differ slightly.
+
+## Development
+
+```bash
+uv venv --python 3.12 && uv pip install -e ".[test]"
+pytest            # with deno or node installed, the composer's JavaScript is tested against the Python renderer
+```
+
+## License
+
+MIT

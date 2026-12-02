@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23111'/%3E%3Crect x='2' y='2' width='5.5' height='5.5' fill='%233d6bff'/%3E%3Crect x='8.5' y='2' width='5.5' height='5.5' fill='%2300e05a'/%3E%3Crect x='2' y='8.5' width='5.5' height='5.5' fill='%23ff3df2'/%3E%3Crect x='8.5' y='8.5' width='5.5' height='5.5' fill='%23ffd500'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--line:#e2e5ea;--text:#1d2330;--muted:#6b7385;--acc:#2f6fed;--acc2:#e8f0ff;--warn:#b25b00}
+*{box-sizing:border-box}
+html,body{margin:0;font:13px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);background:var(--bg)}
+header{position:sticky;top:0;z-index:4;min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:6px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:15px;margin:0;font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:7px}
+.logo{display:inline-grid;grid-template-columns:9px 9px;gap:2px;padding:3px;background:#111;border-radius:4px}
+.logo i{display:block;width:9px;height:9px}
+header .meta{color:var(--muted);font-size:12px}
+header .sp{flex:1}
+button,select,input{font:inherit;color:inherit}
+button{background:#fff;border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer}
+button:hover{border-color:#b9c0cc}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button.on{background:var(--acc2);border-color:var(--acc);color:#1747a6}
+select,input[type=text],input[type=number]{border:1px solid var(--line);border-radius:6px;padding:2px 5px;background:#fff;min-width:0}
+input[type=number]{width:74px}
+input[type=color]{width:28px;height:22px;padding:0 1px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer}
+.small{font-size:11px;color:var(--muted)}
+#intro{margin:10px 14px 0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:12.5px}
+#intro p{margin:3px 0}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:#f2f4f8;border:1px solid var(--line);border-radius:3px;padding:0 3px}
+#app{display:grid;grid-template-columns:330px minmax(0,1fr) 300px;gap:12px;padding:10px 14px 40px;align-items:start}
+@media (max-width:1150px){#app{grid-template-columns:1fr}}
+aside,.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+aside h2{font-size:13.5px;margin:2px 0 6px;font-weight:600}
+details{border-top:1px solid var(--line);padding:5px 0}
+details:first-of-type{border-top:0}
+summary{cursor:pointer;font-weight:600;padding:2px 0}
+.row{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}
+.row label{display:flex;align-items:center;gap:5px}
+.row .lbl{color:var(--muted);min-width:76px}
+.chan{border:1px solid var(--line);border-radius:7px;padding:5px 7px;margin:6px 0}
+.chan .name{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chan .lab{width:100%}
+.chan .rng{display:grid;grid-template-columns:30px 1fr 74px;gap:4px;align-items:center;margin:2px 0}
+.chan .rng input[type=range]{width:100%}
+.chan canvas{display:block;width:100%;height:42px;cursor:ew-resize;background:#fafbfc;border:1px solid var(--line);border-radius:4px}
+.chan button.x{padding:0 6px}
+.mini{padding:1px 6px;font-size:12px}
+#others{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+#others button{padding:1px 7px;font-size:12px}
+#figwrap{background:repeating-conic-gradient(#e9ecf1 0 25%,#f6f7f9 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:8px;padding:12px}
+#fig{display:block;width:100%;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+#fig.drawing{cursor:crosshair}
+#status{font-size:12px;color:var(--muted);min-height:17px;margin:6px 2px 0;font-variant-numeric:tabular-nums}
+#sizeinfo{font-size:12px;margin:4px 2px}
+.warn{font-size:12px;color:var(--warn);margin:3px 2px}
+.pal{display:grid;grid-template-columns:18px 30px 1fr;gap:3px 6px;align-items:center;max-height:260px;overflow:auto;margin:4px 0}
+#loading{position:fixed;inset:0;background:rgba(246,247,249,.96);display:flex;align-items:center;justify-content:center;font-size:15px;z-index:10}
+.hidden{display:none!important}
+.dis{opacity:.45;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="loading">Loading…</div>
+<header>
+  <h1><span class="logo"><i style="background:#3d6bff"></i><i style="background:#00e05a"></i><i style="background:#ff3df2"></i><i style="background:#ffd500"></i></span>quattropak</h1>
+  <span class="meta" id="hmeta"></span>
+  <span class="sp"></span>
+  <button id="bLoad" title="Load a figure spec saved earlier">Load spec…</button>
+  <input type="file" id="fLoad" accept=".json,application/json" class="hidden">
+  <button id="bReset" title="Back to the settings this composer was made with">Reset</button>
+  <button id="bPng" title="The preview as a PNG (screen resolution, for a quick look only)">Preview PNG</button>
+  <button id="bSave" class="primary" title="Download the spec; render it with quattropak render">Save figure.json</button>
+</header>
+<div id="intro">
+  <p>Choose channels and colours on the left and the figure layout on the right; the preview shows the figure at its printed proportions. <b>Draw inset</b>, then drag a box on the main image for a zoomed-in inset. The preview uses a reduced copy of the image: <b>Save figure.json</b>, then <code>quattropak render figure.json</code> builds the figure at full resolution (PDF, SVG, PNG, TIFF). Keep the JSON with the figure: it rebuilds it exactly.</p>
+</div>
+<div id="app">
+  <aside id="left">
+    <h2>Channels</h2>
+    <div id="chans"></div>
+    <div class="row"><input type="text" id="filter" placeholder="filter channels" style="flex:1"></div>
+    <div class="small">Click to add:</div>
+    <div id="others"></div>
+  </aside>
+  <section>
+    <div id="figwrap"><canvas id="fig"></canvas></div>
+    <div id="status"></div>
+    <div id="sizeinfo"></div>
+    <div id="warnings"></div>
+  </section>
+  <aside id="right">
+    <details open><summary>Layout</summary>
+      <div class="row"><span class="lbl">single channels</span><select data-k="panels.singles"><option value="none">none</option><option value="right">right of the image</option><option value="below">below</option></select></div>
+      <div class="row"><span class="lbl">columns</span><input type="number" data-k="panels.singles_columns" min="0" step="1" title="0 = automatic"> <span class="small">0 = auto</span></div>
+      <div class="row"><span class="lbl">colour</span><select data-k="panels.singles_color"><option value="channel">channel colour</option><option value="gray">grey</option></select>
+        <label><input type="checkbox" data-k="panels.singles_names">names</label></div>
+      <div class="row"><span class="lbl">channel names</span><select data-k="labels.position"><option value="right">right side</option><option value="left">left side</option><option value="overlay">on the image</option><option value="none">none</option></select></div>
+      <div class="row"><span class="lbl">name column</span><select data-k="style.side_fill"><option value="black">black</option><option value="white">white</option><option value="none">page colour</option></select></div>
+      <div class="row"><span class="lbl">page / gaps</span><select data-k="style.background"><option value="white">white</option><option value="black">black</option></select>
+        <input type="number" data-k="style.gap_mm" min="0" step="0.25" title="gap between panels, mm" style="width:58px"><span class="small">mm</span></div>
+      <div class="row"><span class="lbl">font</span><input type="text" data-k="style.font" style="width:90px"><input type="number" data-k="style.font_size_pt" min="3" step="0.5" style="width:56px"><span class="small">pt</span></div>
+    </details>
+    <details open><summary>Scale bar</summary>
+      <div class="row"><label><input type="checkbox" data-k="scalebar.show">show</label><input type="number" data-k="scalebar.length_um" min="0" step="10" style="width:66px"><span class="small">µm (0 = auto)</span></div>
+      <div class="row"><span class="lbl">position</span><select data-k="scalebar.position"><option>bottom-right</option><option>bottom-left</option><option>top-right</option><option>top-left</option></select><input type="color" data-k="scalebar.color"></div>
+      <div class="row"><span class="lbl">thickness</span><input type="number" data-k="scalebar.thickness_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span>
+        <label><input type="checkbox" data-k="scalebar.text">length</label><label><input type="checkbox" data-k="scalebar.singles">on singles</label></div>
+    </details>
+    <details open><summary>Inset</summary>
+      <div class="row"><button id="bDraw">Draw inset</button><button id="bClear">Remove</button><span class="small" id="insetInfo"></span></div>
+      <div id="insetCtl">
+        <div class="row"><span class="lbl">placement</span><select data-k="inset.placement"><option value="side">beside the image</option><option value="top-right">on the image, top right</option><option value="top-left">on the image, top left</option><option value="bottom-right">on the image, bottom right</option><option value="bottom-left">on the image, bottom left</option></select></div>
+        <div class="row"><span class="lbl">size</span><input type="number" data-k="inset.size" min="0.1" max="0.9" step="0.05" style="width:58px"><span class="small">of the image width (on the image)</span></div>
+        <div class="row"><span class="lbl">box</span><input type="color" data-k="inset.box_color"><input type="number" data-k="inset.box_width_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span><label><input type="checkbox" data-k="inset.connectors">lines</label></div>
+        <div class="row"><span class="lbl">scale bar</span><input type="number" data-k="inset.scalebar_um" min="0" step="5" style="width:66px"><span class="small">µm (0 = auto)</span></div>
+      </div>
+    </details>
+    <details open><summary>Region and orientation</summary>
+      <div class="row"><span class="lbl">rotate</span><select data-k="view.rotate" data-num="1"><option value="0">0°</option><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">90° anticlockwise</option></select>
+        <label><input type="checkbox" data-k="view.flip">mirror</label></div>
+      <div id="polyCtl">
+        <div class="row"><label><input type="checkbox" data-k="region.blank_outside">blank outside the annotation</label></div>
+        <div class="row"><label><input type="checkbox" data-k="region.outline">outline</label><input type="color" data-k="region.outline_color"><input type="number" data-k="region.outline_width_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span></div>
+      </div>
+    </details>
+    <details open id="cellsBox"><summary>Cells</summary>
+      <div class="row"><span class="lbl">panel</span><select data-k="cells.panel"><option value="overlay">on the main image</option><option value="separate">separate panel</option></select></div>
+      <div class="row"><label><input type="checkbox" id="cellsOn">show cells</label><label><input type="checkbox" data-k="cells.show_image">image underneath</label></div>
+      <div class="row"><span class="lbl">colour by</span><select data-k="cells.color_by" id="colorBy"><option value="none">nothing (outlines)</option><option value="cluster">cluster / category</option><option value="marker">marker intensity</option></select></div>
+      <div class="row" id="colRow"><span class="lbl">column</span><select data-k="cells.column" id="colSel" style="max-width:170px"></select></div>
+      <div class="row"><span class="lbl">style</span><select data-k="cells.style" id="styleSel"><option value="fill">filled</option><option value="outline">outlines</option><option value="dots">dots</option></select>
+        <span class="small">opacity</span><input type="number" data-k="cells.alpha" min="0" max="1" step="0.05" style="width:56px"></div>
+      <div class="row"><span class="lbl">lines</span><input type="color" data-k="cells.outline_color"><input type="number" data-k="cells.outline_width_pt" min="0.1" step="0.05" style="width:58px"><span class="small">pt</span><label><input type="checkbox" data-k="cells.boundaries">on filled</label></div>
+      <div class="row"><span class="lbl">dot size</span><input type="number" data-k="cells.dot_size_pt" min="0.2" step="0.25" style="width:58px"><span class="small">pt</span></div>
+      <div id="markerCtl">
+        <div class="row"><span class="lbl">colour map</span><select data-k="cells.cmap" id="cmapSel"></select></div>
+        <div class="row"><span class="lbl">range</span><input type="number" data-k="cells.vmin" step="any"><input type="number" data-k="cells.vmax" step="any"><button class="mini" id="bVauto" title="1st to 99th percentile of the cells in the region">auto</button></div>
+      </div>
+      <div class="row"><label><input type="checkbox" data-k="cells.legend">legend</label></div>
+      <div id="palCtl"><div class="row"><button class="mini" id="bPalAll">show all</button><button class="mini" id="bPalReset">default colours</button></div><div class="pal" id="pal"></div></div>
+    </details>
+    <details open><summary>Output</summary>
+      <div class="row"><span class="lbl">width</span><input type="number" data-k="output.width_mm" min="20" step="5" style="width:66px"><span class="small">mm</span>
+        <button class="mini" data-w="85">85</button><button class="mini" data-w="120">120</button><button class="mini" data-w="180">180</button></div>
+      <div class="row"><span class="lbl">resolution</span><input type="number" data-k="output.dpi" min="72" step="50" style="width:66px"><span class="small">dpi</span></div>
+      <div class="row"><span class="lbl">formats</span><label><input type="checkbox" data-fmt="pdf">PDF</label><label><input type="checkbox" data-fmt="svg">SVG</label><label><input type="checkbox" data-fmt="png">PNG</label><label><input type="checkbox" data-fmt="tiff">TIFF</label></div>
+      <div class="row"><span class="lbl">file name</span><input type="text" data-k="output.basename" style="width:140px"></div>
+    </details>
+  </aside>
+</div>
+<!--__DATA__-->
+<script>
+"use strict";
+const M = /*__MANIFEST__*/null;
+const PT_MM = 25.4 / 72, CHAR_W = 0.58, LINE = 1.3;
+const PALETTE = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#bcbd22", "#17becf",
+  "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#dbdb8d", "#9edae5",
+  "#7f7f7f", "#393b79", "#637939", "#8c6d31", "#843c39", "#7b4173"];
+const CH_COLORS = ["#00e05a", "#ff3df2", "#ffd500", "#ff3b3b", "#00d5ff", "#ff8c00", "#ffffff", "#9b7bff"];
+const NUCLEAR = new Set(["dapi", "hoechst", "dna", "dna1", "dna2", "nuclei", "nucleus", "sytox", "draq5"]);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const clone = o => JSON.parse(JSON.stringify(o));
+const PX = M.image.pixel_size_um;
+const [RX0, RY0, RX1, RY1] = M.bbox;
+const RW = RX1 - RX0, RH = RY1 - RY0, PW = M.preview.w, PH = M.preview.h;
+const STORE = "quattropak:" + M.id;
+
+// ------------------------------------------------------------------ spec defaults (as spec.normalize)
+function merge(base, over) {
+  const out = clone(base);
+  for (const k in (over || {})) {
+    out[k] = (out[k] && typeof out[k] === "object" && !Array.isArray(out[k]) && over[k] && typeof over[k] === "object" && !Array.isArray(over[k]))
+      ? merge(out[k], over[k]) : clone(over[k]);
+  }
+  return out;
+}
+function withDefaults(s) {
+  s = clone(s);
+  const D = M.defaults;
+  for (const k of ["region", "view", "panels", "labels", "scalebar", "style", "output"]) s[k] = merge(D[k], s[k]);
+  s.inset = s.inset ? merge(D.inset_defaults, s.inset) : null;
+  s.cells = s.cells ? merge(D.cells_defaults, s.cells) : null;
+  for (const c of s.channels || []) { if (c.label == null) c.label = c.name; if (c.gamma == null) c.gamma = 1; }
+  s.channels = s.channels || [];
+  return s;
+}
+const BASE = withDefaults(M.spec);
+let spec = clone(BASE);
+// cells: remember the full settings while they are switched off
+let cellsStash = spec.cells ? clone(spec.cells) : null;
+
+// ------------------------------------------------------------------ data
+function b64(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+async function gunzip(u8) { const st = new Blob([u8]).stream().pipeThrough(new DecompressionStream("gzip")); return await new Response(st).arrayBuffer(); }
+const TYPES = { uint8: Uint8Array, uint16: Uint16Array, uint32: Uint32Array, float32: Float32Array, int32: Int32Array };
+const cache = {};
+async function chunk(key) {
+  if (cache[key]) return cache[key];
+  const meta = M.chunks[key];
+  if (!meta) return null;
+  const el = document.getElementById("d:" + key);
+  const buf = await gunzip(b64(el.textContent.trim()));
+  return (cache[key] = new TYPES[meta.dtype](buf));
+}
+const chIndex = name => M.image.channels.indexOf(name);
+
+// ------------------------------------------------------------------ helpers shared with Python (layout.py, render.py)
+function hexRgb(h) { h = h.replace("#", ""); if (h.length === 3) h = h.split("").map(c => c + c).join(""); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255); }
+function textW(s, f) { return String(s).length * CHAR_W * f; }
+function fmt(v) {
+  if (v === 0 || !isFinite(v)) return "0";
+  const a = Math.abs(v);
+  if (a >= 100) return String(Math.round(v));
+  if (a >= 1) { const s = (Math.round(v * 10) / 10).toFixed(1); return s.endsWith(".0") ? s.slice(0, -2) : s; }
+  return String(Number(v.toPrecision(2)));
+}
+function niceLength(widthUm, frac = 0.25) {
+  const target = Math.max(widthUm * frac, 1e-9);
+  const k = Math.floor(Math.log10(target));
+  let best = Math.pow(10, k);
+  for (const m of [1, 2, 5, 10]) { const v = m * Math.pow(10, k); if (v <= target * 1.000001) best = v; }
+  return best;
+}
+function umText(v) {
+  if (v >= 1000 && v % 1000 === 0) return (v / 1000) + " mm";
+  return (Number.isInteger(v) ? String(v) : String(+v.toPrecision(6))) + " µm";
+}
+function singlesGrid(n, where, cols) {
+  if (n <= 0) return [0, 0];
+  let c;
+  if (cols && cols > 0) c = Math.min(Math.floor(cols), n);
+  else if (where === "right") c = Math.ceil(n / 3);
+  else c = n <= 6 ? n : Math.ceil(n / 2);
+  return [c, Math.ceil(n / c)];
+}
+function layout(s, info) {
+  const st = s.style, W = +s.output.width_mm, g = +st.gap_mm, fmm = +st.font_size_pt * PT_MM, lh = LINE * fmm;
+  const a = info.aspect, pad = 0.6 * fmm, labelsPos = s.labels.position, labels = info.labels || [], legend = info.legend;
+  const inset = s.inset, sideInset = !!inset && inset.placement === "side", ai = info.inset_aspect || 1;
+  const cellsSep = !!s.cells && s.cells.panel === "separate";
+  const sw = s.panels.singles, nS = sw !== "none" ? (info.singles || 0) : 0;
+  const sideLines = (labelsPos === "left" || labelsPos === "right") ? labels : [];
+  let cw = Math.max(0, ...sideLines.map(t => textW(t, fmm)));
+  const sw_ = 0.8 * fmm;
+  if (legend) {
+    cw = Math.max(cw, textW(legend.title || "", fmm));
+    if (legend.kind === "cluster") cw = Math.max(cw, ...legend.entries.map(e => sw_ + 0.5 * fmm + textW(e, fmm)));
+    else cw = Math.max(cw, ...legend.ticks.map(t => 1.0 * fmm + 0.5 * fmm + textW(t, fmm)));
+  }
+  const hasSide = cw > 0, sideWhere = (labelsPos === "left" || labelsPos === "right") ? labelsPos : "right";
+  const S = hasSide ? cw + 2 * pad : 0;
+  let k = 1 / a, cst = S, nItems = 1 + (hasSide ? 1 : 0);
+  if (sideInset) { k += 1 / ai; nItems++; }
+  if (cellsSep) { k += 1 / a; nItems++; }
+  const [cS, rS] = singlesGrid(nS, sw, s.panels.singles_columns);
+  if (nS && sw === "right") { k += cS / (a * rS); cst += (cS - 1) * g - cS * (rS - 1) * g / (a * rS); nItems++; }
+  cst += (nItems - 1) * g;
+  const Hm = (W - cst) / k;
+  if (Hm <= 1) throw new Error("the figure width is too small for this layout");
+  const out = { W, font_mm: fmm, line_mm: lh, gap: g, main: null, inset: null, cells: null, side: null, singles: [], labels: [], legend: null };
+  let x = 0;
+  const put = w => { const r = [x, 0, w, Hm]; x += w + g; return r; };
+  if (hasSide && sideWhere === "left") out.side = put(S);
+  out.main = put(Hm / a);
+  if (sideInset) out.inset = put(Hm / ai);
+  if (cellsSep) out.cells = put(Hm / a);
+  if (hasSide && sideWhere === "right") out.side = put(S);
+  let H = Hm;
+  if (nS && sw === "right") {
+    const ch = (Hm - (rS - 1) * g) / rS, cwid = ch / a;
+    for (let i = 0; i < nS; i++) { const r = Math.floor(i / cS), c = i % cS; out.singles.push([x + c * (cwid + g), r * (ch + g), cwid, ch]); }
+  } else if (nS) {
+    const cwid = (W - (cS - 1) * g) / cS, ch = cwid * a;
+    for (let i = 0; i < nS; i++) { const r = Math.floor(i / cS), c = i % cS; out.singles.push([c * (cwid + g), Hm + g + r * (ch + g), cwid, ch]); }
+    H = Hm + g + rS * ch + (rS - 1) * g;
+  }
+  const m = 0.8 * fmm;
+  const [mx, my, mw, mh] = out.main;
+  if (inset && !sideInset) {
+    let iw = +inset.size * mw, ih = iw * ai;
+    if (ih > 0.9 * mh) { ih = 0.9 * mh; iw = ih / ai; }
+    const pos = inset.placement;
+    const ix = pos.endsWith("left") ? mx + m : mx + mw - m - iw;
+    const iy = pos.startsWith("top") ? my + m : my + mh - m - ih;
+    out.inset = [ix, iy, iw, ih];
+  }
+  if (labelsPos === "overlay") labels.forEach((t, i) => out.labels.push([mx + m, my + m + i * lh]));
+  let y = pad;
+  if (hasSide) {
+    const sx = out.side[0] + pad;
+    sideLines.forEach((t, i) => out.labels.push([sx, y + i * lh]));
+    y += sideLines.length * lh + (sideLines.length ? lh : 0);
+    if (legend) {
+      const lg = { title: [sx, y], items: [] };
+      y += lh;
+      if (legend.kind === "cluster") {
+        legend.entries.forEach((e, i) => { const yy = y + i * lh; lg.items.push({ swatch: [sx, yy + 0.1 * fmm, sw_, sw_], text: [sx + sw_ + 0.5 * fmm, yy] }); });
+        y += legend.entries.length * lh;
+      } else {
+        const bh = Math.max(3 * lh, Math.min(0.45 * Hm, 10 * lh));
+        lg.bar = [sx, y + 0.5 * fmm, 1.0 * fmm, bh];
+        lg.ticks = [[sx + 1.5 * fmm, y], [sx + 1.5 * fmm, y + bh]];
+        y += bh + fmm;
+      }
+      out.legend = lg;
+    }
+    out.side[3] = Math.max(Hm, y + pad - ((sideLines.length && !legend) ? lh : 0));
+    H = Math.max(H, out.side[3]);
+  }
+  out.H = H;
+  return out;
+}
+function scalebarGeom(panel, viewWUm, lengthUm, sb, fmm) {
+  const [x, y, w, h] = panel, bl = w * lengthUm / viewWUm, th = +sb.thickness_pt * PT_MM, m = 0.8 * fmm, pos = sb.position;
+  const bx = pos.endsWith("left") ? x + m : x + w - m - bl;
+  const by = pos.startsWith("bottom") ? y + h - m - th : y + m + (sb.text ? fmm * 1.15 : 0);
+  const text = sb.text ? [bx + bl / 2, by - 0.15 * fmm - fmm] : null;
+  return [[bx, by, bl, th], text];
+}
+class View {
+  constructor(w, h, rotate, flip) {
+    rotate = ((+rotate % 360) + 360) % 360;
+    this.w = w; this.h = h; this.rotate = rotate; this.flip = !!flip;
+    [this.vw, this.vh] = (rotate === 90 || rotate === 270) ? [h, w] : [w, h];
+  }
+  point(x, y) {
+    const w = this.w, h = this.h; let u, v;
+    if (this.rotate === 0) { u = x; v = y; } else if (this.rotate === 90) { u = h - y; v = x; }
+    else if (this.rotate === 180) { u = w - x; v = h - y; } else { u = y; v = w - x; }
+    if (this.flip) u = this.vw - u;
+    return [u, v];
+  }
+  inverse(u, v) {
+    if (this.flip) u = this.vw - u;
+    const w = this.w, h = this.h;
+    if (this.rotate === 0) return [u, v];
+    if (this.rotate === 90) return [v, h - u];
+    if (this.rotate === 180) return [w - u, h - v];
+    return [w - v, u];
+  }
+  rect(x0, y0, x1, y1) { const a = this.point(x0, y0), b = this.point(x1, y1); return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; }
+}
+// rotate / mirror an array (w x h, comps values per pixel) like View.array / np.rot90
+function viewArray(arr, w, h, comps, rotate, flip) {
+  rotate = ((+rotate % 360) + 360) % 360;
+  if (!rotate && !flip) return { a: arr, w, h };
+  const [vw, vh] = (rotate === 90 || rotate === 270) ? [h, w] : [w, h];
+  const out = new arr.constructor(arr.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let u, v;
+    if (rotate === 0) { u = x; v = y; } else if (rotate === 90) { u = h - 1 - y; v = x; }
+    else if (rotate === 180) { u = w - 1 - x; v = h - 1 - y; } else { u = y; v = w - 1 - x; }
+    if (flip) u = vw - 1 - u;
+    const si = (y * w + x) * comps, di = (v * vw + u) * comps;
+    for (let c = 0; c < comps; c++) out[di + c] = arr[si + c];
+  }
+  return { a: out, w: vw, h: vh };
+}
+function composite(planes, chans, n, pm) {
+  const rgb = new Float32Array(n * 3);
+  chans.forEach((ch, k) => {
+    const a = planes[k], [r, g, b] = hexRgb(ch.color), lo = +ch.min, inv = 1 / (+ch.max - lo), gm = +ch.gamma || 1;
+    for (let i = 0; i < n; i++) {
+      const raw = (pm && !pm[i]) ? 0 : a[i];
+      let t = (raw - lo) * inv;
+      if (t <= 0) continue;
+      if (t > 1) t = 1;
+      if (gm !== 1) t = Math.pow(t, gm);
+      rgb[3 * i] += t * r; rgb[3 * i + 1] += t * g; rgb[3 * i + 2] += t * b;
+    }
+  });
+  for (let i = 0; i < rgb.length; i++) if (rgb[i] > 1) rgb[i] = 1;
+  return rgb;
+}
+function singleRGB(a, ch, n, pm, gray) {
+  const rgb = new Float32Array(n * 3), col = gray ? [1, 1, 1] : hexRgb(ch.color), lo = +ch.min, inv = 1 / (+ch.max - lo), gm = +ch.gamma || 1;
+  for (let i = 0; i < n; i++) {
+    const raw = (pm && !pm[i]) ? 0 : a[i];
+    let t = (raw - lo) * inv;
+    if (t <= 0) continue;
+    if (t > 1) t = 1;
+    if (gm !== 1) t = Math.pow(t, gm);
+    rgb[3 * i] = t * col[0]; rgb[3 * i + 1] = t * col[1]; rgb[3 * i + 2] = t * col[2];
+  }
+  return rgb;
+}
+function minmax(lab, w, h, r) {
+  const n = w * h, f = Float64Array.from(lab), tmn = new Float64Array(n), tmx = new Float64Array(n), mn = new Float64Array(n), mx = new Float64Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let lo = Infinity, hi = -Infinity;
+    for (let d = -r; d <= r; d++) { const xx = Math.min(w - 1, Math.max(0, x + d)), v = f[y * w + xx]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    tmn[y * w + x] = lo; tmx[y * w + x] = hi;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let lo = Infinity, hi = -Infinity;
+    for (let d = -r; d <= r; d++) { const yy = Math.min(h - 1, Math.max(0, y + d)), i = yy * w + x; if (tmn[i] < lo) lo = tmn[i]; if (tmx[i] > hi) hi = tmx[i]; }
+    mn[y * w + x] = lo; mx[y * w + x] = hi;
+  }
+  return [mn, mx];
+}
+function boundaries(lab, w, h, widthPx) {
+  const r = Math.max(1, Math.round(widthPx / 2)), [mn, mx] = minmax(lab, w, h, r), n = w * h;
+  const b = new Uint8Array(n), owner = new Float64Array(n);
+  for (let i = 0; i < n; i++) { b[i] = mn[i] !== mx[i] ? 1 : 0; owner[i] = lab[i] > 0 ? lab[i] : mx[i]; }
+  return [b, owner];
+}
+function drawCells(rgb, lab, w, h, lut, c, pxPerPt) {
+  const n = w * h, L = lut.length / 4 - 1, widthPx = Math.max(1, +c.outline_width_pt * pxPerPt), al = +c.alpha;
+  const id = v => (v <= L ? v : 0);
+  if (c.style === "fill") {
+    for (let i = 0; i < n; i++) {
+      const l = id(lab[i]), a = lut[4 * l + 3] * al;
+      if (a > 0) for (let k = 0; k < 3; k++) rgb[3 * i + k] = rgb[3 * i + k] * (1 - a) + lut[4 * l + k] * a;
+    }
+    if (c.boundaries) {
+      const [b, owner] = boundaries(lab, w, h, widthPx), oc = hexRgb(c.outline_color);
+      for (let i = 0; i < n; i++) if (b[i] && lut[4 * id(owner[i]) + 3] > 0) { rgb[3 * i] = oc[0]; rgb[3 * i + 1] = oc[1]; rgb[3 * i + 2] = oc[2]; }
+    }
+  } else {
+    const [b, owner] = boundaries(lab, w, h, widthPx);
+    if (c.color_by === "none") {
+      const oc = hexRgb(c.outline_color);
+      for (let i = 0; i < n; i++) if (b[i]) { rgb[3 * i] = oc[0]; rgb[3 * i + 1] = oc[1]; rgb[3 * i + 2] = oc[2]; }
+    } else {
+      for (let i = 0; i < n; i++) {
+        if (!b[i]) continue;
+        const l = id(owner[i]);
+        if (lut[4 * l + 3] > 0) for (let k = 0; k < 3; k++) rgb[3 * i + k] = rgb[3 * i + k] * (1 - al) + lut[4 * l + k] * al;
+      }
+    }
+  }
+  for (let i = 0; i < rgb.length; i++) rgb[i] = Math.min(1, Math.max(0, rgb[i]));
+}
+function toCanvas(rgb, w, h) {
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const ctx = cv.getContext("2d"), im = ctx.createImageData(w, h), d = im.data;
+  for (let i = 0, n = w * h; i < n; i++) { d[4 * i] = Math.round(rgb[3 * i] * 255); d[4 * i + 1] = Math.round(rgb[3 * i + 1] * 255); d[4 * i + 2] = Math.round(rgb[3 * i + 2] * 255); d[4 * i + 3] = 255; }
+  ctx.putImageData(im, 0, 0);
+  return cv;
+}
+function percentile(sorted, q) {
+  const n = sorted.length; if (!n) return 0;
+  const pos = q / 100 * (n - 1), lo = Math.floor(pos), hi = Math.min(n - 1, lo + 1);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+// ------------------------------------------------------------------ cells
+const CM = M.cells;
+const cellCol = name => (CM && CM.columns || []).find(c => c.name === name);
+function regionCells() {      // indices of the embedded cells drawn in the region
+  const ins = cache["cells:inside"], n = CM.n || 0, out = [];
+  const usePoly = spec.region.type === "polygon" && spec.region.blank_outside;
+  for (let i = 0; i < n; i++) if (!usePoly || ins[i]) out.push(i);
+  return out;
+}
+function cellColors(c) {      // per embedded cell: rgb + ok
+  const n = CM.n || 0, rgb = new Float32Array(n * 3), ok = new Uint8Array(n);
+  if (c.color_by === "none") { const oc = hexRgb(c.outline_color); for (let i = 0; i < n; i++) { rgb.set(oc, 3 * i); ok[i] = 1; } return { rgb, ok }; }
+  const col = cellCol(c.column); if (!col) return { rgb, ok };
+  const vals = cache[col.key];
+  if (c.color_by === "cluster" && col.kind === "cluster") {
+    const pal = c.palette || {};
+    const cols = col.levels.map((lv, j) => (lv in pal) ? pal[lv] : PALETTE[j % PALETTE.length]);
+    for (let i = 0; i < n; i++) { const code = vals[i]; if (code === 65535) continue; const h = cols[code]; if (h) { rgb.set(hexRgb(h), 3 * i); ok[i] = 1; } }
+  } else if (c.color_by === "marker" && col.kind === "marker") {
+    const [lo, hi] = markerRange(c), lut = M.cmaps[c.cmap];
+    for (let i = 0; i < n; i++) {
+      const v = vals[i]; if (!isFinite(v)) continue;
+      const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo))), j = Math.round(t * 255);
+      rgb[3 * i] = lut[3 * j] / 255; rgb[3 * i + 1] = lut[3 * j + 1] / 255; rgb[3 * i + 2] = lut[3 * j + 2] / 255; ok[i] = 1;
+    }
+  }
+  return { rgb, ok };
+}
+function markerValues(c) {
+  const col = cellCol(c.column); if (!col) return [];
+  const vals = cache[col.key], out = [];
+  for (const i of regionCells()) if (isFinite(vals[i])) out.push(vals[i]);
+  return out.sort((a, b) => a - b);
+}
+function markerRange(c) {
+  let lo = c.vmin, hi = c.vmax;
+  if (lo == null || hi == null) { const v = markerValues(c); if (lo == null) lo = v.length ? percentile(v, 1) : 0; if (hi == null) hi = v.length ? percentile(v, 99) : 1; }
+  if (hi <= lo) hi = lo + 1e-6;
+  return [+lo, +hi];
+}
+function levelsOf(c) {
+  const col = cellCol(c.column);
+  return col && col.kind === "cluster" ? col.levels : [];
+}
+function legendInfo() {
+  const c = spec.cells;
+  if (!c || !c.legend || c.color_by === "none" || !CM || !CM.has_table || !cellCol(c.column)) return null;
+  if (c.color_by === "cluster") {
+    const col = cellCol(c.column), vals = cache[col.key], present = new Set(), lv = levelsOf(c), pal = c.palette || {};
+    if (col.kind !== "cluster") return null;
+    for (const i of regionCells()) if (vals[i] !== 65535) present.add(col.levels[vals[i]]);
+    const entries = lv.filter((l, j) => present.has(l) && ((l in pal) ? pal[l] : PALETTE[j % PALETTE.length]));
+    return { kind: "cluster", title: c.column, entries, colors: entries.map(l => (l in pal) ? pal[l] : PALETTE[lv.indexOf(l) % PALETTE.length]) };
+  }
+  const [lo, hi] = markerRange(c);
+  return { kind: "marker", title: c.column, ticks: [fmt(hi), fmt(lo)], range: [lo, hi] };
+}
+function cellLut(c) {
+  const L = CM.max_label || 0, lut = new Float32Array((L + 1) * 4);
+  if (c.color_by === "none" || !CM.has_table) { const oc = hexRgb(c.outline_color); for (let l = 1; l <= L; l++) { lut.set(oc, 4 * l); lut[4 * l + 3] = 1; } return lut; }
+  const { rgb, ok } = cellColors(c), ids = cache["cells:id"];
+  const inRegion = new Uint8Array(CM.n); for (const i of regionCells()) inRegion[i] = 1;
+  for (let i = 0; i < CM.n; i++) { const l = ids[i]; if (ok[i] && inRegion[i] && l > 0 && l <= L) { lut[4 * l] = rgb[3 * i]; lut[4 * l + 1] = rgb[3 * i + 1]; lut[4 * l + 2] = rgb[3 * i + 2]; lut[4 * l + 3] = 1; } }
+  return lut;
+}
+
+// ------------------------------------------------------------------ drawing
+const fig = $("fig");
+let lastLay = null, mainView = null, drawing = false, dragStart = null, dragNow = null;
+let pending = false;
+function schedule() { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; drawAll().catch(e => { console.error(e); warn([String(e.message || e)]); }); }); }
+async function ensure() {
+  const keys = [];
+  for (const ch of spec.channels) keys.push("ch:" + chIndex(ch.name));
+  if (M.chunks.pmask) keys.push("pmask");
+  if (spec.inset && insetDetail()) { for (const ch of spec.channels) keys.push("in:" + chIndex(ch.name)); if (M.chunks["in:pmask"]) keys.push("in:pmask"); if (M.chunks["in:lab"]) keys.push("in:lab"); }
+  if (spec.cells && CM) {
+    for (const k of ["lab", "cells:id", "cells:inside", "cells:x", "cells:y"]) if (M.chunks[k]) keys.push(k);
+    const col = cellCol(spec.cells.column); if (col) keys.push(col.key);
+  }
+  await Promise.all(keys.map(chunk));
+}
+function insetDetail() {
+  const d = M.detail, b = spec.inset && spec.inset.bbox_px;
+  return d && b && d.bbox.every((v, i) => v === Math.round(b[i])) ? d : null;
+}
+function cropNearest(arr, w, h, x0, y0, cw, ch, sx, sy) {   // preview crop, nearest
+  const out = new arr.constructor(cw * ch);
+  for (let y = 0; y < ch; y++) { const yy = Math.min(h - 1, Math.floor(y0 + (y + 0.5) * sy)); for (let x = 0; x < cw; x++) { const xx = Math.min(w - 1, Math.floor(x0 + (x + 0.5) * sx)); out[y * cw + x] = arr[yy * w + xx]; } }
+  return out;
+}
+function warn(list) { $("warnings").innerHTML = list.map(t => `<div class="warn">⚠ ${t}</div>`).join(""); }
+
+async function drawAll() {
+  await ensure();
+  const s = spec, st = s.style, chans = s.channels, c = s.cells;
+  const view = new View(RW, RH, s.view.rotate, s.view.flip);
+  mainView = view;
+  const n = PW * PH;
+  const pm = (s.region.type === "polygon" && s.region.blank_outside) ? cache.pmask : null;
+  const planes = chans.map(ch => cache["ch:" + chIndex(ch.name)]);
+  const comp = chans.length ? composite(planes, chans, n, pm) : new Float32Array(n * 3);
+  let iview = null, ib = null;
+  if (s.inset) {
+    const b = s.inset.bbox_px;
+    ib = [Math.max(0, Math.round(b[0])), Math.max(0, Math.round(b[1])), Math.min(M.image.shape[2], Math.round(b[2])), Math.min(M.image.shape[1], Math.round(b[3]))];
+    iview = new View(ib[2] - ib[0], ib[3] - ib[1], s.view.rotate, s.view.flip);
+  }
+  const legend = legendInfo();
+  const info = { aspect: view.vh / view.vw, inset_aspect: iview ? iview.vh / iview.vw : null, labels: chans.map(ch => ch.label), singles: chans.length, legend };
+  let lay;
+  try { lay = layout(s, info); } catch (e) { warn([e.message]); return; }
+  lastLay = lay;
+
+  // canvas: draw in millimetres
+  const cssW = fig.parentElement.clientWidth - 24, k = cssW / lay.W, dpr = window.devicePixelRatio || 1;
+  fig.style.height = (lay.H * k) + "px";
+  fig.width = Math.round(cssW * dpr); fig.height = Math.round(lay.H * k * dpr);
+  const ctx = fig.getContext("2d");
+  ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+  const bg = st.background === "black" ? "#000000" : "#ffffff";
+  const sideBg = { black: "#000000", white: "#ffffff", none: bg }[st.side_fill];
+  const fg = sideBg === "#ffffff" ? "#000000" : "#ffffff";
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, lay.W, lay.H);
+  const fmm = lay.font_mm;
+  const font = `${fmm}px "${st.font}", Arial, Helvetica, sans-serif`;
+  const text = (x, y, t, col, align = "left", base = "top") => { ctx.font = font; ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(t, x, y); };
+  const line = (xs, ys, col, lwPt) => { ctx.strokeStyle = col; ctx.lineWidth = lwPt * PT_MM; ctx.lineJoin = "miter"; ctx.lineCap = "butt"; ctx.beginPath(); xs.forEach((x, i) => i ? ctx.lineTo(x, ys[i]) : ctx.moveTo(x, ys[i])); ctx.stroke(); };
+  const image = (rect, cv) => { const [x, y, w, h] = rect; ctx.imageSmoothingEnabled = cv.width > w * k * dpr; ctx.imageSmoothingQuality = "high"; ctx.drawImage(cv, x, y, w, h); };
+  const toMM = (rect, v, u, vv) => [rect[0] + u / v.vw * rect[2], rect[1] + vv / v.vh * rect[3]];
+  const scalebar = (rect, v, lengthUm) => {
+    const sb = s.scalebar; if (!sb.show) return null;
+    const wUm = v.vw * PX, L = (+lengthUm || 0) || niceLength(wUm);
+    const [bar, tx] = scalebarGeom(rect, wUm, L, sb, fmm);
+    ctx.fillStyle = sb.color; ctx.fillRect(...bar);
+    if (tx) text(tx[0], tx[1], umText(L), sb.color, "center");
+    return L;
+  };
+  // cells
+  let lut = null;
+  const hasMask = c && CM && CM.has_mask;
+  if (c && CM && c.style !== "dots" && hasMask) lut = cellLut(c);
+  const cellLayer = (rgbV, labRegion, w, h, rect) => {
+    const vl = viewArray(labRegion, w, h, 1, s.view.rotate, s.view.flip);
+    drawCells(rgbV, vl.a, vl.w, vl.h, lut, c, vl.w / (rect[2] / PT_MM));
+  };
+  const dots = (rect, bbox, v) => {
+    const ids = regionCells(), xs = cache["cells:x"], ys = cache["cells:y"], { rgb, ok } = cellColors(c);
+    const d = +c.dot_size_pt * PT_MM;
+    ctx.save(); ctx.beginPath(); ctx.rect(...rect); ctx.clip(); ctx.globalAlpha = +c.alpha;
+    for (const i of ids) {
+      if (!ok[i]) continue;
+      const X = xs[i] + RX0, Y = ys[i] + RY0;
+      if (X < bbox[0] || X >= bbox[2] || Y < bbox[1] || Y >= bbox[3]) continue;
+      const [u, vv] = v.point(X - bbox[0], Y - bbox[1]), [mx, my] = toMM(rect, v, u, vv);
+      ctx.fillStyle = `rgb(${rgb[3 * i] * 255},${rgb[3 * i + 1] * 255},${rgb[3 * i + 2] * 255})`;
+      ctx.beginPath(); ctx.arc(mx, my, d / 2, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.restore();
+  };
+  const onMain = !!c && c.panel === "overlay";
+  const lab = (c && hasMask) ? cache.lab : null;
+  const labB = lab && pm ? lab.map((v, i) => pm[i] ? v : 0) : lab;
+  // main
+  let mv = viewArray(onMain && !c.show_image ? new Float32Array(n * 3) : comp, PW, PH, 3, s.view.rotate, s.view.flip);
+  let mainRGB = Float32Array.from(mv.a);
+  if (onMain && c.style !== "dots" && labB) cellLayer(mainRGB, labB, PW, PH, lay.main);
+  image(lay.main, toCanvas(mainRGB, mv.w, mv.h));
+  if (onMain && c.style === "dots") dots(lay.main, M.bbox, view);
+  const sbMain = scalebar(lay.main, view, s.scalebar.length_um);
+  if (lay.cells) {
+    const base = viewArray(c.show_image ? comp : new Float32Array(n * 3), PW, PH, 3, s.view.rotate, s.view.flip);
+    const rgbC = Float32Array.from(base.a);
+    if (c.style !== "dots" && labB) cellLayer(rgbC, labB, PW, PH, lay.cells);
+    image(lay.cells, toCanvas(rgbC, base.w, base.h));
+    if (c.style === "dots") dots(lay.cells, M.bbox, view);
+    scalebar(lay.cells, view, sbMain);
+  }
+  if (s.region.type === "polygon" && s.region.outline) {
+    for (const ring of M.rings) {
+      const pts = ring.map(([x, y]) => toMM(lay.main, view, ...view.point(x, y)));
+      line(pts.map(p => p[0]), pts.map(p => p[1]), s.region.outline_color, +s.region.outline_width_pt);
+    }
+  }
+  // inset
+  const warnings = [];
+  if (s.inset) {
+    const rect = lay.inset, det = insetDetail();
+    let ip, iw, ih, ipm = null, ilab = null;
+    if (det) {
+      iw = det.w; ih = det.h;
+      ip = chans.map(ch => cache["in:" + chIndex(ch.name)]);
+      ipm = pm ? cache["in:pmask"] : null;
+      ilab = cache["in:lab"] || null;
+    } else {
+      const sx = PW / RW, sy = PH / RH;
+      const x0 = (ib[0] - RX0) * sx, y0 = (ib[1] - RY0) * sy;
+      iw = Math.max(1, Math.round((ib[2] - ib[0]) * sx)); ih = Math.max(1, Math.round((ib[3] - ib[1]) * sy));
+      const fx = (ib[2] - ib[0]) * sx / iw, fy = (ib[3] - ib[1]) * sy / ih;
+      ip = planes.map(a => cropNearest(a, PW, PH, x0, y0, iw, ih, fx, fy));
+      ipm = pm ? cropNearest(pm, PW, PH, x0, y0, iw, ih, fx, fy) : null;
+      ilab = lab ? cropNearest(lab, PW, PH, x0, y0, iw, ih, fx, fy) : null;
+      if ((ib[2] - ib[0]) > iw * 1.5) warnings.push("The inset preview uses the reduced image; the rendered figure uses full resolution. Run <code>quattropak compose figure.json</code> after saving for a sharp inset preview.");
+    }
+    let irgb = chans.length ? composite(ip, chans, iw * ih, ipm) : new Float32Array(iw * ih * 3);
+    if (onMain && !c.show_image) irgb = new Float32Array(iw * ih * 3);
+    const iv = viewArray(irgb, iw, ih, 3, s.view.rotate, s.view.flip), ir = Float32Array.from(iv.a);
+    if (onMain && c.style !== "dots" && ilab) { const il = ipm ? ilab.map((v, i) => ipm[i] ? v : 0) : ilab; cellLayer(ir, il, iw, ih, rect); }
+    image(rect, toCanvas(ir, iv.w, iv.h));
+    if (onMain && c.style === "dots") dots(rect, ib, iview);
+    scalebar(rect, iview, s.inset.scalebar_um);
+    const [bx0, by0, bx1, by1] = view.rect(ib[0] - RX0, ib[1] - RY0, ib[2] - RX0, ib[3] - RY0);
+    const [X0, Y0] = toMM(lay.main, view, bx0, by0), [X1, Y1] = toMM(lay.main, view, bx1, by1);
+    const lw = +s.inset.box_width_pt, col = s.inset.box_color;
+    line([X0, X1, X1, X0, X0], [Y0, Y0, Y1, Y1, Y0], col, lw);
+    const [ix, iy, iW, iH] = rect;
+    line([ix, ix + iW, ix + iW, ix, ix], [iy, iy, iy + iH, iy + iH, iy], col, lw);
+    if (s.inset.connectors && s.inset.placement === "side") { line([X1, ix], [Y0, iy], col, lw * 0.75); line([X1, ix], [Y1, iy + iH], col, lw * 0.75); }
+    $("insetInfo").textContent = `${((ib[2] - ib[0]) * PX).toFixed(0)} × ${((ib[3] - ib[1]) * PX).toFixed(0)} µm`;
+  } else $("insetInfo").textContent = "";
+  // singles
+  const gray = s.panels.singles_color === "gray";
+  lay.singles.forEach((rect, i) => {
+    const ch = chans[i], v = viewArray(singleRGB(planes[i], ch, n, pm, gray), PW, PH, 3, s.view.rotate, s.view.flip);
+    image(rect, toCanvas(v.a, v.w, v.h));
+    if (s.panels.singles_names) text(rect[0] + 0.8 * fmm, rect[1] + 0.8 * fmm, ch.label, gray ? "#ffffff" : ch.color);
+    if (s.scalebar.singles) scalebar(rect, view, sbMain);
+  });
+  // side column, names, legend
+  if (lay.side && st.side_fill !== "none") {
+    ctx.fillStyle = sideBg; ctx.fillRect(...lay.side);
+  }
+  lay.labels.forEach(([x, y], i) => text(x, y, chans[i].label, chans[i].color));
+  if (lay.legend && legend) {
+    const lg = lay.legend;
+    text(lg.title[0], lg.title[1], legend.title, fg);
+    if (legend.kind === "cluster") lg.items.forEach((it, i) => { ctx.fillStyle = legend.colors[i]; ctx.fillRect(...it.swatch); text(it.text[0], it.text[1], legend.entries[i], fg); });
+    else {
+      const [x, y, w, h] = lg.bar, lut = M.cmaps[c.cmap];
+      for (let j = 0; j < 256; j++) { ctx.fillStyle = `rgb(${lut[3 * j]},${lut[3 * j + 1]},${lut[3 * j + 2]})`; ctx.fillRect(x, y + h - (j + 1) * h / 256, w, h / 256 + 0.02); }
+      text(lg.ticks[0][0], lg.ticks[0][1], legend.ticks[0], fg);
+      text(lg.ticks[1][0], lg.ticks[1][1], legend.ticks[1], fg, "left", "bottom");
+    }
+  }
+  // drag rectangle while drawing an inset
+  if (drawing && dragStart && dragNow) {
+    ctx.setLineDash([1, 0.7]); line([dragStart[0], dragNow[0], dragNow[0], dragStart[0], dragStart[0]], [dragStart[1], dragStart[1], dragNow[1], dragNow[1], dragStart[1]], "#ffffff", 0.8); ctx.setLineDash([]);
+  }
+  // information and warnings
+  const dpi = +s.output.dpi, mainDpi = view.vw / (lay.main[2] / 25.4);
+  let si = `Figure <b>${lay.W.toFixed(0)} × ${lay.H.toFixed(1)} mm</b> → ${Math.round(lay.W / 25.4 * dpi)} × ${Math.round(lay.H / 25.4 * dpi)} px at ${dpi} dpi. `
+    + `Main image: ${(RW * PX).toFixed(0)} × ${(RH * PX).toFixed(0)} µm, image pixels at ${Math.round(mainDpi)} per inch`
+    + (mainDpi > dpi ? ` (reduced to ${dpi} dpi)` : " (native pixels)") + ".";
+  if (s.inset) si += ` Inset: ${(RW / (ib[2] - ib[0])).toFixed(1)}× enlarged relative to the main image.`;
+  $("sizeinfo").innerHTML = si;
+  const lum = h => { const [r, g, b] = hexRgb(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  if (sideBg === "#ffffff" && s.labels.position !== "overlay" && s.labels.position !== "none") {
+    const bad = chans.filter(ch => lum(ch.color) > 0.7).map(ch => ch.label);
+    if (bad.length) warnings.push(`Hard to read on white: ${bad.join(", ")}. Use a black name column or darker colours.`);
+  }
+  if (c && c.color_by !== "none" && !cellCol(c.column)) warnings.push("Choose a column to colour the cells by.");
+  warn(warnings);
+}
+
+// ------------------------------------------------------------------ mouse: position read-out and inset drawing
+function figMM(e) { const r = fig.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * lastLay.W, (e.clientY - r.top) / r.height * lastLay.H]; }
+function mainToImage(mm) {
+  const [x, y, w, h] = lastLay.main;
+  if (mm[0] < x || mm[0] > x + w || mm[1] < y || mm[1] > y + h) return null;
+  const u = (mm[0] - x) / w * mainView.vw, v = (mm[1] - y) / h * mainView.vh, [rx, ry] = mainView.inverse(u, v);
+  return [rx + RX0, ry + RY0];
+}
+fig.addEventListener("mousemove", e => {
+  if (!lastLay) return;
+  const mm = figMM(e);
+  if (drawing && dragStart) { dragNow = mm; schedule(); }
+  const p = mainToImage(mm);
+  if (!p) { $("status").textContent = ""; return; }
+  const px = Math.min(PW - 1, Math.floor((p[0] - RX0) / RW * PW)), py = Math.min(PH - 1, Math.floor((p[1] - RY0) / RH * PH));
+  const vals = spec.channels.map(ch => { const a = cache["ch:" + chIndex(ch.name)]; return a ? `${ch.label} ${fmt(a[py * PW + px])}` : ""; }).join(" · ");
+  $("status").textContent = `x ${(p[0] * PX).toFixed(1)} µm, y ${(p[1] * PX).toFixed(1)} µm (pixel ${Math.floor(p[0])}, ${Math.floor(p[1])}) · ${vals}`;
+});
+fig.addEventListener("mousedown", e => {
+  if (!drawing || !lastLay) return;
+  const mm = figMM(e);
+  if (mainToImage(mm)) { dragStart = mm; dragNow = mm; e.preventDefault(); }
+});
+window.addEventListener("mouseup", e => {
+  if (!drawing || !dragStart) return;
+  const clampMM = mm => { const [x, y, w, h] = lastLay.main; return [Math.min(x + w, Math.max(x, mm[0])), Math.min(y + h, Math.max(y, mm[1]))]; };
+  const a = mainToImage(clampMM(dragStart)), b = mainToImage(clampMM(figMM(e)));
+  dragStart = dragNow = null;
+  if (a && b) {
+    const bb = [Math.floor(Math.min(a[0], b[0])), Math.floor(Math.min(a[1], b[1])), Math.ceil(Math.max(a[0], b[0])), Math.ceil(Math.max(a[1], b[1]))];
+    if (bb[2] - bb[0] >= 4 && bb[3] - bb[1] >= 4) {
+      spec.inset = merge(M.defaults.inset_defaults, Object.assign(spec.inset || {}, { bbox_px: bb, source: "drawn" }));
+      setDrawing(false);
+      changed();
+      return;
+    }
+  }
+  schedule();
+});
+function setDrawing(on) { drawing = on; $("bDraw").classList.toggle("on", on); $("bDraw").textContent = on ? "Drag on the image…" : (spec.inset ? "Redraw inset" : "Draw inset"); fig.classList.toggle("drawing", on); }
+$("bDraw").onclick = () => setDrawing(!drawing);
+$("bClear").onclick = () => { spec.inset = null; setDrawing(false); changed(); };
+
+// ------------------------------------------------------------------ channel panel
+const hist = {};
+function histogram(name) {
+  const pm = (spec.region.type === "polygon" && spec.region.blank_outside) ? cache.pmask : null;
+  const key = name + (pm ? ":pm" : "");
+  if (hist[key]) return hist[key];
+  const a = cache["ch:" + chIndex(name)], top = sliderMax(name), nb = 120, h = new Float64Array(nb);
+  const sub = M.stats[name].zero_frac > 0.5;
+  for (let i = 0; i < a.length; i++) {
+    if (pm && !pm[i]) continue;
+    const v = a[i]; if (sub && v === 0) continue;
+    const j = Math.min(nb - 1, Math.max(0, Math.floor(Math.sqrt(Math.max(0, v) / top) * nb))); h[j]++;
+  }
+  return (hist[key] = h);
+}
+function sliderMax(name) { const st = M.stats[name]; return Math.max(1, st.max); }
+const toSlider = (v, top) => Math.round(Math.sqrt(Math.max(0, v) / top) * 1000);
+const fromSlider = (s, top) => { const t = s / 1000; return Math.round(t * t * top * 100) / 100; };
+function drawHist(cv, ch) {
+  const h = histogram(ch.name), top = sliderMax(ch.name), ctx = cv.getContext("2d"), W = cv.width = cv.clientWidth * 2, H = cv.height = 84;
+  ctx.clearRect(0, 0, W, H);
+  const lmax = Math.log1p(Math.max(...h));
+  ctx.fillStyle = "#b9c0cc";
+  for (let j = 0; j < h.length; j++) { const bh = Math.log1p(h[j]) / lmax * (H - 4); ctx.fillRect(j / h.length * W, H - bh, W / h.length + 0.5, bh); }
+  // mapping curve
+  const lo = +ch.min, hi = +ch.max, gm = +ch.gamma || 1;
+  ctx.strokeStyle = ch.color === "#ffffff" ? "#555" : ch.color; ctx.lineWidth = 2; ctx.beginPath();
+  for (let x = 0; x <= W; x += 2) { const v = Math.pow(x / W, 2) * top; let t = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); t = Math.pow(t, gm); const y = H - 2 - t * (H - 6); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.stroke();
+  ctx.fillStyle = "#1d2330";
+  for (const v of [lo, hi]) ctx.fillRect(Math.sqrt(Math.max(0, v) / top) * W - 1, 0, 2, H);
+}
+function nextColor() { const used = new Set(spec.channels.map(c => c.color.toLowerCase())); return CH_COLORS.find(c => !used.has(c)) || CH_COLORS[spec.channels.length % CH_COLORS.length]; }
+function addChannel(name) {
+  const [lo, hi] = M.auto[name];
+  spec.channels.push({ name, label: name, color: NUCLEAR.has(name.toLowerCase()) ? "#3d6bff" : nextColor(), min: lo, max: hi, gamma: 1 });
+  changed(true);
+}
+function buildChannels() {
+  const box = $("chans"); box.innerHTML = "";
+  spec.channels.forEach((ch, i) => {
+    const top = sliderMax(ch.name), st = M.stats[ch.name];
+    const d = document.createElement("div"); d.className = "chan";
+    d.innerHTML = `<div class="row"><input type="color" class="col" value="${ch.color}"><span class="name" title="${esc(ch.name)}">${esc(ch.name)}</span>
+      <button class="mini up" title="move up">↑</button><button class="mini dn" title="move down">↓</button><button class="mini x" title="remove">×</button></div>
+      <div class="row"><input type="text" class="lab" value="" title="name shown in the figure"></div>
+      <canvas title="drag to set the black (left) or white (right) point; histogram of the preview${st.zero_frac > 0.5 ? ", without the " + Math.round(st.zero_frac * 100) + "% zero pixels" : ""}"></canvas>
+      <div class="rng"><span class="small">black</span><input type="range" class="rmin" min="0" max="1000"><input type="number" class="nmin" step="any"></div>
+      <div class="rng"><span class="small">white</span><input type="range" class="rmax" min="0" max="1000"><input type="number" class="nmax" step="any"></div>
+      <div class="row"><span class="small">gamma</span><input type="number" class="gam" min="0.1" max="5" step="0.05" style="width:58px"><button class="mini auto" title="mostly-zero (background-subtracted) channels: black 0, white = 95th percentile of the positive pixels; others: 1st and 99.5th percentile">auto</button>
+      <span class="small">${st.zero_frac > 0.5 ? Math.round(st.zero_frac * 100) + "% zeros" : ""}</span></div>`;
+    box.appendChild(d);
+    const q = sel => d.querySelector(sel);
+    q(".lab").value = ch.label;
+    const sync = () => { q(".rmin").value = toSlider(ch.min, top); q(".rmax").value = toSlider(ch.max, top); q(".nmin").value = ch.min; q(".nmax").value = ch.max; q(".gam").value = ch.gamma; drawHist(q("canvas"), ch); };
+    const set = (k, v) => { ch[k] = v; if (ch.max <= ch.min) { if (k === "min") ch.max = ch.min + 1; else ch.min = Math.max(0, ch.max - 1); } sync(); changed(); };
+    q(".col").oninput = e => { ch.color = e.target.value; drawHist(q("canvas"), ch); changed(); };
+    q(".lab").oninput = e => { ch.label = e.target.value; changed(); };
+    q(".rmin").oninput = e => set("min", fromSlider(+e.target.value, top));
+    q(".rmax").oninput = e => set("max", fromSlider(+e.target.value, top));
+    q(".nmin").onchange = e => set("min", +e.target.value);
+    q(".nmax").onchange = e => set("max", +e.target.value);
+    q(".gam").onchange = e => set("gamma", Math.max(0.05, +e.target.value || 1));
+    q(".auto").onclick = () => { [ch.min, ch.max] = M.auto[ch.name]; sync(); changed(); };
+    q(".up").onclick = () => { if (i > 0) { spec.channels.splice(i - 1, 0, spec.channels.splice(i, 1)[0]); changed(true); } };
+    q(".dn").onclick = () => { if (i < spec.channels.length - 1) { spec.channels.splice(i + 1, 0, spec.channels.splice(i, 1)[0]); changed(true); } };
+    q(".x").onclick = () => { spec.channels.splice(i, 1); changed(true); };
+    const cv = q("canvas");
+    let grab = null;
+    const valAt = e => { const r = cv.getBoundingClientRect(), t = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); return Math.round(t * t * top * 100) / 100; };
+    cv.onpointerdown = e => { const v = valAt(e); grab = Math.abs(toSlider(v, top) - toSlider(ch.min, top)) < Math.abs(toSlider(v, top) - toSlider(ch.max, top)) ? "min" : "max"; cv.setPointerCapture(e.pointerId); set(grab, v); };
+    cv.onpointermove = e => { if (grab) set(grab, valAt(e)); };
+    cv.onpointerup = () => { grab = null; };
+    ensure().then(sync);
+  });
+  buildOthers();
+}
+function buildOthers() {
+  const f = $("filter").value.trim().toLowerCase(), shown = new Set(spec.channels.map(c => c.name));
+  $("others").innerHTML = "";
+  for (const name of M.image.channels) {
+    if (shown.has(name) || (f && !name.toLowerCase().includes(f))) continue;
+    const b = document.createElement("button"); b.textContent = name; b.onclick = () => addChannel(name); $("others").appendChild(b);
+  }
+}
+$("filter").oninput = buildOthers;
+
+// ------------------------------------------------------------------ option controls
+function getK(path) { return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), spec); }
+function setK(path, v) { const ks = path.split("."), last = ks.pop(); const o = ks.reduce((o, k) => o[k], spec); o[last] = v; }
+document.querySelectorAll("[data-k]").forEach(el => {
+  el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", () => {
+    const path = el.dataset.k;
+    if (path.startsWith("inset.") && !spec.inset) return;
+    if (path.startsWith("cells.") && !spec.cells) return;
+    let v;
+    if (el.type === "checkbox") v = el.checked;
+    else if (el.type === "number") { if (el.value === "") { if (/vmin|vmax/.test(path)) v = null; else return; } else v = +el.value; }
+    else if (el.dataset.num) v = +el.value;
+    else v = el.value;
+    setK(path, v);
+    if (path === "cells.color_by" || path === "cells.column") prepareColumn();
+    changed(path === "region.blank_outside");
+  });
+});
+document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => { spec.output.width_mm = +b.dataset.w; changed(); });
+document.querySelectorAll("[data-fmt]").forEach(el => el.onchange = () => {
+  const f = el.dataset.fmt, set = new Set(spec.output.formats);
+  el.checked ? set.add(f) : set.delete(f);
+  spec.output.formats = ["pdf", "svg", "png", "tiff"].filter(x => set.has(x));
+  changed();
+});
+function syncControls() {
+  document.querySelectorAll("[data-k]").forEach(el => {
+    const v = getK(el.dataset.k);
+    if (el.type === "checkbox") el.checked = !!v; else el.value = v == null ? "" : v;
+  });
+  document.querySelectorAll("[data-fmt]").forEach(el => el.checked = spec.output.formats.includes(el.dataset.fmt));
+  $("insetCtl").classList.toggle("dis", !spec.inset);
+  $("polyCtl").classList.toggle("hidden", spec.region.type !== "polygon");
+  setDrawing(drawing);
+  // cells
+  $("cellsBox").classList.toggle("hidden", !CM);
+  if (CM) {
+    const c = spec.cells;
+    $("cellsOn").checked = !!c;
+    [...$("cellsBox").querySelectorAll(".row, #markerCtl, #palCtl")].forEach(r => { if (!r.contains($("cellsOn"))) r.classList.toggle("dis", !c); });
+    if (c) {
+      const kind = c.color_by;
+      $("colorBy").querySelectorAll("option").forEach(o => o.disabled = o.value !== "none" && !CM.has_table);
+      $("styleSel").querySelectorAll("option").forEach(o => o.disabled = (o.value === "dots") ? !CM.xy : !CM.has_mask);
+      const cols = (CM.columns || []).filter(col => col.kind === (kind === "marker" ? "marker" : "cluster"));
+      $("colSel").innerHTML = '<option value="">—</option>' + cols.map(col => `<option value="${esc(col.name)}">${esc(col.name)}</option>`).join("");
+      $("colSel").value = c.column || "";
+      $("colRow").classList.toggle("hidden", kind === "none");
+      $("markerCtl").classList.toggle("hidden", kind !== "marker");
+      $("palCtl").classList.toggle("hidden", kind !== "cluster");
+      if (kind === "cluster") buildPalette();
+    }
+  }
+}
+$("cmapSel").innerHTML = Object.keys(M.cmaps).map(n => `<option>${n}</option>`).join("");
+$("cellsOn").onchange = e => {
+  if (e.target.checked) spec.cells = cellsStash ? clone(cellsStash) : merge(M.defaults.cells_defaults, BASE.cells || {});
+  else { cellsStash = clone(spec.cells); spec.cells = null; }
+  changed();
+};
+function prepareColumn() {
+  const c = spec.cells; if (!c) return;
+  const col = cellCol(c.column);
+  if (!col) return;
+  if (col.kind !== (c.color_by === "marker" ? "marker" : "cluster")) { c.column = null; return; }
+  ensure().then(() => {
+    if (c.color_by === "cluster") {
+      const lv = levelsOf(c), pal = {};
+      lv.forEach((l, j) => pal[l] = (c.palette && l in c.palette) ? c.palette[l] : PALETTE[j % PALETTE.length]);
+      c.palette = pal;
+    } else if (c.color_by === "marker") {
+      const v = markerValues(c); c.vmin = +percentile(v, 1).toPrecision(4); c.vmax = +percentile(v, 99).toPrecision(4);
+    }
+    changed();
+  });
+}
+$("bVauto").onclick = () => { if (!spec.cells) return; spec.cells.vmin = null; spec.cells.vmax = null; prepareColumn(); };
+function buildPalette() {
+  const c = spec.cells, lv = levelsOf(c), box = $("pal");
+  box.innerHTML = "";
+  lv.forEach((l, j) => {
+    const cur = c.palette && l in c.palette ? c.palette[l] : PALETTE[j % PALETTE.length];
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!cur; cb.title = "show this category";
+    const ci = document.createElement("input"); ci.type = "color"; ci.value = cur || PALETTE[j % PALETTE.length];
+    const sp = document.createElement("span"); sp.textContent = l;
+    cb.onchange = () => { c.palette[l] = cb.checked ? ci.value : ""; changed(); };
+    ci.oninput = () => { c.palette[l] = ci.value; cb.checked = true; changed(); };
+    box.append(cb, ci, sp);
+  });
+}
+$("bPalAll").onclick = () => { const c = spec.cells; levelsOf(c).forEach((l, j) => { if (!c.palette[l]) c.palette[l] = PALETTE[j % PALETTE.length]; }); changed(); };
+$("bPalReset").onclick = () => { const c = spec.cells; c.palette = {}; levelsOf(c).forEach((l, j) => c.palette[l] = PALETTE[j % PALETTE.length]); changed(); };
+
+// ------------------------------------------------------------------ state
+function save() { try { localStorage.setItem(STORE, JSON.stringify(spec)); } catch (e) { /* storage unavailable */ } }
+function changed(rebuildChannels) {
+  if (rebuildChannels) { for (const k in hist) delete hist[k]; buildChannels(); }
+  syncControls(); save(); schedule();
+}
+function cleanSpec() {
+  const s = clone(spec);
+  s.quattropak = M.version;
+  return s;
+}
+function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+$("bSave").onclick = () => download((spec.output.basename || "figure") + ".json", new Blob([JSON.stringify(cleanSpec(), null, 1) + "\n"], { type: "application/json" }));
+$("bPng").onclick = () => fig.toBlob(b => download((spec.output.basename || "figure") + "_preview.png", b));
+$("bReset").onclick = () => { if (confirm("Discard your changes and go back to the composer's starting settings?")) { spec = clone(BASE); cellsStash = spec.cells ? clone(spec.cells) : null; changed(true); } };
+$("bLoad").onclick = () => $("fLoad").click();
+$("fLoad").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const s = withDefaults(JSON.parse(await f.text())), notes = [];
+    if (s.image && s.image.channels && s.image.channels.join("|") !== M.image.channels.join("|")) throw new Error("this spec is for an image with other channels");
+    if (JSON.stringify(s.region.bbox_px || s.region.type) !== JSON.stringify(spec.region.bbox_px || spec.region.type)) notes.push("its region differs from this composer's: the region shown here is kept");
+    const missing = s.channels.filter(c => chIndex(c.name) < 0);
+    if (missing.length) throw new Error("unknown channels " + missing.map(c => c.name).join(", "));
+    s.image = spec.image; s.region = Object.assign(clone(spec.region), { blank_outside: s.region.blank_outside, outline: s.region.outline, outline_color: s.region.outline_color, outline_width_pt: s.region.outline_width_pt });
+    if (s.cells && !CM) { notes.push("it has cell settings, but this composer has no cell data: they are kept but not shown"); }
+    spec = s;
+    changed(true);
+    if (notes.length) alert("Loaded. Note: " + notes.join("; ") + ".");
+  } catch (err) { alert("Could not load " + f.name + ": " + err.message); }
+  e.target.value = "";
+};
+
+// ------------------------------------------------------------------ start
+(async function start() {
+  try {
+    const stored = localStorage.getItem(STORE);
+    if (stored) { const s = withDefaults(JSON.parse(stored)); if (s.image && s.image.path === spec.image.path) spec = s; }
+  } catch (e) { /* ignore broken or blocked storage */ }
+  $("hmeta").textContent = `${M.image.name} · ${spec.region.name ? spec.region.name + " · " : ""}${(RW * PX).toFixed(0)} × ${(RH * PX).toFixed(0)} µm · ${M.image.channels.length} channels · ${PX} µm/px · preview ${PW} × ${PH} px · v${M.version}`;
+  await ensure();
+  buildChannels(); syncControls();
+  $("loading").classList.add("hidden");
+  await drawAll();
+  new ResizeObserver(() => schedule()).observe($("figwrap"));
+})().catch(e => { $("loading").textContent = "Could not load the composer: " + e.message + " (use a current Chrome, Firefox, Safari or Edge)"; console.error(e); });
+</script>
+</body>
+</html>
