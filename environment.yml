@@ -1,5 +1,6 @@
 # mamba env create -f environment.yml && mamba activate quattropak
-# quattropak also installs into the vollmilch environment: pip install "quattropak @ git+https://github.com/lennardostendorf/quattropak"
+# Python 3.12: prebuilt packages exist for the whole stack (tifffile, zarr, OpenCV, matplotlib, ...)
+# Already have the vollmilch environment? Use that one instead: mamba activate vollmilch && pip install -e ".[test]"
 name: quattropak
 channels:
   - conda-forge

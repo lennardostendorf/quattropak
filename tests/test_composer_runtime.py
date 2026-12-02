@@ -121,6 +121,9 @@ await new Promise((r) => setTimeout(r, 100));
 out.vrange = [spec.cells.vmin, spec.cells.vmax];
 spec.cells.vmin = null; spec.cells.vmax = null;
 out.legendMarker = legendInfo();
+// 4. colour set buttons
+spec = clone(BASE); $("bCYM").onclick(); out.cym = spec.channels.map((c) => c.color);
+$("bRGB").onclick(); out.rgb = spec.channels.map((c) => c.color);
 console.log(JSON.stringify(out));
 """
 
@@ -148,6 +151,8 @@ def test_composer_runs(data, tmp_path):
     assert res.returncode == 0, res.stderr[-3000:]
     r = json.loads(res.stdout.strip().splitlines()[-1])
     assert r["errors"] == [], "\n".join(r["errors"])
+    assert r["cym"] == ["#00ffff", "#ffff00"] and r["rgb"] == ["#ff0000", "#00ff00"]  # two channels shown
+    assert "__LOGO_SVG__" not in html and "Quattropak</title>" in html
 
     # main panel = Python composite of the same preview data, rotated 90 and mirrored
     ch = _chunks(html)
