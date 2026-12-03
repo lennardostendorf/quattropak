@@ -21,7 +21,7 @@ SPEC_VERSION = 1
 DEFAULTS = {
     "region": {"type": "full", "blank_outside": True, "outline": False, "outline_color": "#ffffff", "outline_width_pt": 0.75},
     "view": {"rotate": 0, "flip": False},
-    "panels": {"singles": "none", "singles_columns": 0, "singles_color": "channel", "singles_names": True,
+    "panels": {"main": True, "singles": "none", "singles_columns": 0, "singles_color": "channel", "singles_names": True,
                "singles_view": "main", "singles_merged": True},
     "labels": {"position": "right"},
     "scalebar": {"show": True, "length_um": 0, "position": "bottom-right", "color": "#ffffff", "thickness_pt": 2.0,
@@ -137,10 +137,15 @@ def normalize(spec: dict) -> dict:
         raise ValueError("style.background must be black or white")
     if s["style"]["side_fill"] not in ("black", "white", "none"):
         raise ValueError("style.side_fill must be black, white or none")
-    chans = s.get("channels") or []
-    if not chans and not (s["cells"] and not s["cells"]["show_image"]):
-        raise ValueError("spec.channels is empty: choose at least one channel")
+    chans = s["channels"] = s.get("channels") or []
     s["extra_channels"] = s.get("extra_channels") or []
+    if not isinstance(s["panels"]["main"], bool):
+        raise ValueError("panels.main must be true or false")
+    if not s["panels"]["main"]:
+        if not singles_list(s):
+            raise ValueError("panels.main is false, but there are no single-channel panels to show")
+    elif not chans and not (s["cells"] and not s["cells"]["show_image"]):
+        raise ValueError("spec.channels is empty: choose at least one channel")
     for ch in chans + s["extra_channels"]:
         ch.setdefault("label", ch["name"])
         ch.setdefault("gamma", 1.0)

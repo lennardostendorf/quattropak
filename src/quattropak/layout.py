@@ -2,6 +2,9 @@
 arithmetic in the browser, so its preview places panels and text where the renderer will;
 tests/test_layout.py checks that both agree.
 
+Without the main image (panels.main false) the figure is only the grid of single-channel
+panels across the full width, with the arrow legend (if any) in a column beside it.
+
 Top row, left to right: [side column if left] main [inset if beside] [cells panel if separate]
 [side column if right] [single-channel grid if right]. All panels in the top row share one
 height, chosen so the row fills the figure width. Single-channel panels "below" form a grid
@@ -123,6 +126,8 @@ def layout(spec: dict, info: dict) -> dict:
 
     out = {"W": W, "font_mm": fmm, "line_mm": lh, "gap": g, "main": None, "inset": None, "cells": None,
            "side": None, "singles": [], "labels": [], "legend": None, "arrow_legend": []}
+    if not spec["panels"].get("main", True):
+        return _facets(spec, info, out, a_s, arrows, ga, pad)
     x = 0.0
 
     def put(w):
@@ -201,6 +206,39 @@ def layout(spec: dict, info: dict) -> dict:
                 out["arrow_legend"].append({"glyph": [sx, yy + 0.05 * fmm, ga, ga], "text": [sx + ga + 0.5 * fmm, yy]})
             y += len(arrows) * lh
         out["side"][3] = max(Hm, y + pad - (lh if side_lines and not legend and not arrows else 0))
+        H = max(H, out["side"][3])
+    out["H"] = H
+    return out
+
+
+def _facets(spec, info, out, a_s, arrows, ga, pad):
+    """Only the single-channel panels: a grid across the width, the arrow legend beside it."""
+    W, g, fmm, lh = out["W"], out["gap"], out["font_mm"], out["line_mm"]
+    n = int(info.get("singles") or 0)
+    if n <= 0:
+        raise ValueError("there are no single-channel panels to show")
+    c, r = singles_grid(n, "below", spec["panels"].get("singles_columns", 0))
+    cw = max([ga + 0.5 * fmm + text_w(t, fmm) for t in arrows] + [0.0])
+    S = cw + 2 * pad if arrows else 0.0
+    left = bool(arrows) and spec["labels"]["position"] == "left"
+    gx = S + g if left else 0.0
+    cwid = (W - (S + g if arrows else 0.0) - (c - 1) * g) / c
+    if cwid <= 1:
+        raise ValueError(f"output.width_mm = {W:g} is too small for this layout")
+    ch = cwid * a_s
+    for i in range(n):
+        rr, cc = divmod(i, c)
+        out["singles"].append([gx + cc * (cwid + g), rr * (ch + g), cwid, ch])
+    Hg = r * ch + (r - 1) * g
+    H = Hg
+    if arrows:
+        sx0 = 0.0 if left else gx + c * cwid + (c - 1) * g + g
+        sx, y = sx0 + pad, pad
+        for i, t in enumerate(arrows):
+            yy = y + i * lh
+            out["arrow_legend"].append({"glyph": [sx, yy + 0.05 * fmm, ga, ga], "text": [sx + ga + 0.5 * fmm, yy]})
+        y += len(arrows) * lh
+        out["side"] = [sx0, 0.0, S, max(Hg, y + pad)]
         H = max(H, out["side"][3])
     out["H"] = H
     return out

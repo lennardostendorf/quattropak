@@ -61,15 +61,22 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
 .pal{display:grid;grid-template-columns:18px 30px 1fr;gap:3px 6px;align-items:center;max-height:260px;overflow:auto;margin:4px 0}
 #loading{position:fixed;inset:0;background:rgba(238,240,242,.96);display:flex;align-items:center;justify-content:center;font-size:15px;z-index:10}
 .hidden{display:none!important}
+body.basic .adv{display:none!important}
+body:not(.basic) .basiconly{display:none}
+.advsw{display:flex;align-items:center;gap:5px;font-size:12.5px;border:1px solid var(--line);border-radius:6px;padding:3px 8px;cursor:pointer;user-select:none}
+.advsw:has(input:checked){background:var(--acc2);border-color:var(--acc)}
+#advNote{font-size:12px;color:var(--muted);background:var(--acc2);border-radius:6px;padding:5px 8px;margin-bottom:8px}
+#advNote:empty{display:none}
 .dis{opacity:.45;pointer-events:none}
 </style>
 </head>
-<body>
+<body class="basic">
 <div id="loading">Loading…</div>
 <header>
   <span id="logo" title="Quattropak">__LOGO_SVG__</span><h1>quattropak</h1>
   <span class="meta" id="hmeta"></span>
   <span class="sp"></span>
+  <label class="advsw" title="Show all settings: grey and grey-only panels, panels of the inset, arrows, cells, rotation, fonts …"><input type="checkbox" id="advOn">Advanced settings</label>
   <button id="bLoad" title="Load a figure spec saved earlier">Load spec…</button>
   <input type="file" id="fLoad" accept=".json,application/json" class="hidden">
   <button id="bReset" title="Back to the settings this composer was made with">Reset</button>
@@ -77,7 +84,7 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
   <button id="bSave" class="primary" title="Download the spec; render it with quattropak render">Save figure.json</button>
 </header>
 <div id="intro">
-  <p>Choose channels and colours on the left and the figure layout on the right; the preview shows the figure at its printed proportions. <b>Draw inset</b>, then drag a box on the main image for a zoomed-in inset. <b>Place arrows</b>, then click on any image panel: each arrow appears at the same spot in the inset and in every single-channel panel. The preview uses a reduced copy of the image: <b>Save figure.json</b>, then <code>quattropak render figure.json</code> builds the figure at full resolution (PDF, SVG, PNG, TIFF). Keep the JSON with the figure: it rebuilds it exactly.</p>
+  <p>Choose channels and colours on the left and the figure layout on the right; the preview shows the figure at its printed proportions. <b>Draw inset</b>, then drag a box on the main image for a zoomed-in inset.<span class="adv"> <b>Place arrows</b>, then click on any image panel: each arrow appears at the same spot in the inset and in every single-channel panel.</span> <span class="basiconly">Switch on <b>Advanced settings</b> for grey panels, arrows, cells and more.</span> The preview uses a reduced copy of the image: <b>Save figure.json</b>, then <code>quattropak render figure.json</code> builds the figure at full resolution (PDF, SVG, PNG, TIFF). Keep the JSON with the figure: it rebuilds it exactly.</p>
 </div>
 <div id="app">
   <aside id="left">
@@ -86,11 +93,11 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
       <button class="mini" id="bRGB" title="first three channels, in order: red, green, blue">Red · Green · Blue</button>
       <button class="mini" id="bCYM" title="first three channels, in order: cyan, yellow, magenta">Cyan · Yellow · Magenta</button></div>
     <div id="chans"></div>
-    <h2 style="margin-top:12px">Grey panels only</h2>
+    <div class="adv"><h2 style="margin-top:12px">Grey panels only</h2>
     <div class="small">Shown as grey single-channel panels, not mixed into the coloured image.</div>
-    <div id="extras"></div>
+    <div id="extras"></div></div>
     <div class="row" style="margin-top:10px"><input type="text" id="filter" placeholder="filter channels" style="flex:1"></div>
-    <div class="row"><span class="small">Click to add to</span><select id="addTo"><option value="merge">the coloured image</option><option value="extra">grey panels only</option></select></div>
+    <div class="row adv"><span class="small">Click to add to</span><select id="addTo"><option value="merge">the coloured image</option><option value="extra">grey panels only</option></select></div>
     <div id="others"></div>
   </aside>
   <section>
@@ -100,36 +107,38 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
     <div id="warnings"></div>
   </section>
   <aside id="right">
+    <div id="advNote"></div>
     <details open><summary>Layout</summary>
-      <div class="row"><span class="lbl">single channels</span><select data-k="panels.singles"><option value="none">none</option><option value="right">right of the image</option><option value="below">below</option></select></div>
-      <div class="row"><span class="lbl">showing</span><select data-k="panels.singles_view"><option value="main">the whole image</option><option value="inset">the inset</option></select>
+      <div class="row adv"><span class="lbl">main image</span><select data-k="panels.main" data-json="1" title="hide it for a figure of single-channel panels only"><option value="true">shown</option><option value="false">hidden: single panels only</option></select></div>
+      <div class="row"><span class="lbl">single channels</span><select data-k="panels.singles" id="singlesWhere"><option value="none">none</option><option value="right">right of the image</option><option value="below">below</option></select></div>
+      <div class="row adv"><span class="lbl">showing</span><select data-k="panels.singles_view"><option value="main">the whole image</option><option value="inset">the inset</option></select>
         <label title="also a panel for each channel of the coloured image"><input type="checkbox" data-k="panels.singles_merged">coloured channels</label></div>
       <div class="row"><span class="lbl">columns</span><input type="number" data-k="panels.singles_columns" min="0" step="1" title="0 = automatic"> <span class="small">0 = auto</span></div>
-      <div class="row"><span class="lbl">colour</span><select data-k="panels.singles_color"><option value="channel">channel colour</option><option value="gray">grey</option></select>
-        <label><input type="checkbox" data-k="panels.singles_names">names</label></div>
+      <div class="row"><span class="lbl">names</span><label><input type="checkbox" data-k="panels.singles_names">on each panel</label></div>
+      <div class="row adv"><span class="lbl">colour</span><select data-k="panels.singles_color"><option value="channel">channel colour</option><option value="gray">grey</option></select></div>
       <div class="row"><span class="lbl">channel names</span><select data-k="labels.position"><option value="right">right side</option><option value="left">left side</option><option value="overlay">on the image</option><option value="none">none</option></select></div>
-      <div class="row"><span class="lbl">name column</span><select data-k="style.side_fill"><option value="black">black</option><option value="white">white</option><option value="none">page colour</option></select></div>
-      <div class="row"><span class="lbl">page / gaps</span><select data-k="style.background"><option value="white">white</option><option value="black">black</option></select>
+      <div class="row adv"><span class="lbl">name column</span><select data-k="style.side_fill"><option value="black">black</option><option value="white">white</option><option value="none">page colour</option></select></div>
+      <div class="row adv"><span class="lbl">page / gaps</span><select data-k="style.background"><option value="white">white</option><option value="black">black</option></select>
         <input type="number" data-k="style.gap_mm" min="0" step="0.25" title="gap between panels, mm" style="width:58px"><span class="small">mm</span></div>
-      <div class="row"><span class="lbl">font</span><input type="text" data-k="style.font" style="width:90px"><input type="number" data-k="style.font_size_pt" min="3" step="0.5" style="width:56px"><span class="small">pt</span></div>
+      <div class="row adv"><span class="lbl">font</span><input type="text" data-k="style.font" style="width:90px"><input type="number" data-k="style.font_size_pt" min="3" step="0.5" style="width:56px"><span class="small">pt</span></div>
     </details>
     <details open><summary>Scale bar</summary>
       <div class="row"><label><input type="checkbox" data-k="scalebar.show">show</label><input type="number" data-k="scalebar.length_um" min="0" step="10" style="width:66px"><span class="small">µm (0 = auto)</span></div>
       <div class="row"><span class="lbl">position</span><select data-k="scalebar.position"><option>bottom-right</option><option>bottom-left</option><option>top-right</option><option>top-left</option></select><input type="color" data-k="scalebar.color"></div>
-      <div class="row"><span class="lbl">thickness</span><input type="number" data-k="scalebar.thickness_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span>
+      <div class="row adv"><span class="lbl">thickness</span><input type="number" data-k="scalebar.thickness_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span>
         <label><input type="checkbox" data-k="scalebar.text">length</label></div>
-      <div class="row"><span class="lbl">on singles</span><select data-k="scalebar.singles" data-json="1"><option value="false">none</option><option value="&quot;first&quot;">first panel only</option><option value="true">every panel</option></select></div>
+      <div class="row adv"><span class="lbl">on singles</span><select data-k="scalebar.singles" data-json="1"><option value="false">none</option><option value="&quot;first&quot;">first panel only</option><option value="true">every panel</option></select></div>
     </details>
     <details open><summary>Inset</summary>
       <div class="row"><button id="bDraw">Draw inset</button><button id="bClear">Remove</button><span class="small" id="insetInfo"></span></div>
       <div id="insetCtl">
         <div class="row"><span class="lbl">placement</span><select data-k="inset.placement"><option value="side">beside the image</option><option value="top-right">on the image, top right</option><option value="top-left">on the image, top left</option><option value="bottom-right">on the image, bottom right</option><option value="bottom-left">on the image, bottom left</option></select></div>
-        <div class="row"><span class="lbl">size</span><input type="number" data-k="inset.size" min="0.1" max="0.9" step="0.05" style="width:58px"><span class="small">of the image width (on the image)</span></div>
-        <div class="row"><span class="lbl">box</span><input type="color" data-k="inset.box_color"><input type="number" data-k="inset.box_width_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span><label><input type="checkbox" data-k="inset.connectors">lines</label></div>
-        <div class="row"><span class="lbl">scale bar</span><input type="number" data-k="inset.scalebar_um" min="0" step="5" style="width:66px"><span class="small">µm (0 = auto)</span></div>
+        <div class="row adv"><span class="lbl">size</span><input type="number" data-k="inset.size" min="0.1" max="0.9" step="0.05" style="width:58px"><span class="small">of the image width (on the image)</span></div>
+        <div class="row adv"><span class="lbl">box</span><input type="color" data-k="inset.box_color"><input type="number" data-k="inset.box_width_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span><label><input type="checkbox" data-k="inset.connectors">lines</label></div>
+        <div class="row adv"><span class="lbl">scale bar</span><input type="number" data-k="inset.scalebar_um" min="0" step="5" style="width:66px"><span class="small">µm (0 = auto)</span></div>
       </div>
     </details>
-    <details open><summary>Arrows</summary>
+    <details open class="adv"><summary>Arrows</summary>
       <div class="row"><button id="bArrow">Place arrows</button><button class="mini" id="bArrowUndo" title="remove the last arrow">Undo</button><button class="mini" id="bArrowClear">Remove all</button><span class="small" id="arrowInfo"></span></div>
       <div class="small">Click on a cell in any image panel. Drag away from the cell to aim the arrow; shift-click an arrow to remove it.</div>
       <div id="groups"></div>
@@ -140,7 +149,7 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
       <div class="row"><span class="lbl">edge</span><input type="color" data-k="arrows.outline_color"><input type="number" data-k="arrows.outline_pt" min="0" step="0.1" style="width:58px"><span class="small">pt (0 = none)</span></div>
       <div class="row"><label><input type="checkbox" data-k="arrows.singles">on single channels</label><label title="with an inset, arrows are drawn on it and on the singles; tick to show them on the whole image as well"><input type="checkbox" data-k="arrows.main" id="arrowMain">on the whole image</label><label><input type="checkbox" data-k="arrows.legend">legend</label></div>
     </details>
-    <details open><summary>Region and orientation</summary>
+    <details open class="adv"><summary>Region and orientation</summary>
       <div class="row"><span class="lbl">rotate</span><select data-k="view.rotate" data-num="1"><option value="0">0°</option><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">90° anticlockwise</option></select>
         <label><input type="checkbox" data-k="view.flip">mirror</label></div>
       <div id="polyCtl">
@@ -148,7 +157,7 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
         <div class="row"><label><input type="checkbox" data-k="region.outline">outline</label><input type="color" data-k="region.outline_color"><input type="number" data-k="region.outline_width_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span></div>
       </div>
     </details>
-    <details open id="cellsBox"><summary>Cells</summary>
+    <details open id="cellsBox" class="adv"><summary>Cells</summary>
       <div class="row"><span class="lbl">panel</span><select data-k="cells.panel"><option value="overlay">on the main image</option><option value="separate">separate panel</option></select></div>
       <div class="row"><label><input type="checkbox" id="cellsOn">show cells</label><label><input type="checkbox" data-k="cells.show_image">image underneath</label></div>
       <div class="row"><span class="lbl">colour by</span><select data-k="cells.color_by" id="colorBy"><option value="none">nothing (outlines)</option><option value="cluster">cluster / category</option><option value="marker">marker intensity</option></select></div>
@@ -278,6 +287,7 @@ function layout(s, info) {
     else cw = Math.max(cw, ...legend.ticks.map(t => 1.0 * fmm + 0.5 * fmm + textW(t, fmm)));
   }
   if (arrows.length) cw = Math.max(cw, ...arrows.map(t => ga + 0.5 * fmm + textW(t, fmm)));
+  if (s.panels.main === false) return facets(s, info, W, g, fmm, lh, aS, arrows, ga, pad);
   const hasSide = cw > 0, sideWhere = (labelsPos === "left" || labelsPos === "right") ? labelsPos : "right";
   const S = hasSide ? cw + 2 * pad : 0;
   let k = 1 / a, cst = S, nItems = 1 + (hasSide ? 1 : 0);
@@ -341,6 +351,30 @@ function layout(s, info) {
       y += arrows.length * lh;
     }
     out.side[3] = Math.max(Hm, y + pad - ((sideLines.length && !legend && !arrows.length) ? lh : 0));
+    H = Math.max(H, out.side[3]);
+  }
+  out.H = H;
+  return out;
+}
+function facets(s, info, W, g, fmm, lh, aS, arrows, ga, pad) {   // as layout._facets
+  const out = { W, font_mm: fmm, line_mm: lh, gap: g, main: null, inset: null, cells: null, side: null, singles: [], labels: [], legend: null, arrow_legend: [] };
+  const n = info.singles || 0;
+  if (n <= 0) throw new Error("there are no single-channel panels to show");
+  const [c, r] = singlesGrid(n, "below", s.panels.singles_columns);
+  const cw = Math.max(0, ...arrows.map(t => ga + 0.5 * fmm + textW(t, fmm)));
+  const S = arrows.length ? cw + 2 * pad : 0, left = arrows.length > 0 && s.labels.position === "left";
+  const gx = left ? S + g : 0, cwid = (W - (arrows.length ? S + g : 0) - (c - 1) * g) / c;
+  if (cwid <= 1) throw new Error("the figure width is too small for this layout");
+  const ch = cwid * aS;
+  for (let i = 0; i < n; i++) { const rr = Math.floor(i / c), cc = i % c; out.singles.push([gx + cc * (cwid + g), rr * (ch + g), cwid, ch]); }
+  const Hg = r * ch + (r - 1) * g;
+  let H = Hg;
+  if (arrows.length) {
+    const sx0 = left ? 0 : gx + c * cwid + (c - 1) * g + g, sx = sx0 + pad;
+    let y = pad;
+    arrows.forEach((t, i) => { const yy = y + i * lh; out.arrow_legend.push({ glyph: [sx, yy + 0.05 * fmm, ga, ga], text: [sx + ga + 0.5 * fmm, yy] }); });
+    y += arrows.length * lh;
+    out.side = [sx0, 0, S, Math.max(Hg, y + pad)];
     H = Math.max(H, out.side[3]);
   }
   out.H = H;
@@ -594,7 +628,9 @@ function warn(list) { $("warnings").innerHTML = list.map(t => `<div class="warn"
 
 async function drawAll() {
   await ensure();
-  const s = spec, st = s.style, chans = s.channels, c = s.cells;
+  // without the main image, drawing an inset still needs it: show it while drawing
+  const s = (drawing && spec.panels.main === false) ? Object.assign({}, spec, { panels: Object.assign({}, spec.panels, { main: true }) }) : spec;
+  const showMain = s.panels.main !== false, st = s.style, chans = s.channels, c = showMain ? s.cells : null;
   const view = new View(RW, RH, s.view.rotate, s.view.flip);
   mainView = view;
   const n = PW * PH;
@@ -682,29 +718,32 @@ async function drawAll() {
   const onMain = !!c && c.panel === "overlay";
   const lab = (c && hasMask) ? cache.lab : null;
   const labB = lab && pm ? lab.map((v, i) => pm[i] ? v : 0) : lab;
-  // main
-  let mv = viewArray(onMain && !c.show_image ? new Float32Array(n * 3) : comp, PW, PH, 3, s.view.rotate, s.view.flip);
-  let mainRGB = Float32Array.from(mv.a);
-  if (onMain && c.style !== "dots" && labB) cellLayer(mainRGB, labB, PW, PH, lay.main);
-  image(lay.main, toCanvas(mainRGB, mv.w, mv.h));
-  if (onMain && c.style === "dots") dots(lay.main, M.bbox, view);
-  const sbMain = scalebar(lay.main, view, s.scalebar.length_um);
-  if (arrowsOnMain) arrows(lay.main, M.bbox, view);
-  hits.push({ rect: lay.main, bbox: M.bbox, view });
-  if (lay.cells) {
-    const base = viewArray(c.show_image ? comp : new Float32Array(n * 3), PW, PH, 3, s.view.rotate, s.view.flip);
-    const rgbC = Float32Array.from(base.a);
-    if (c.style !== "dots" && labB) cellLayer(rgbC, labB, PW, PH, lay.cells);
-    image(lay.cells, toCanvas(rgbC, base.w, base.h));
-    if (c.style === "dots") dots(lay.cells, M.bbox, view);
-    scalebar(lay.cells, view, sbMain);
-    if (arrowsOnMain) arrows(lay.cells, M.bbox, view);
-    hits.unshift({ rect: lay.cells, bbox: M.bbox, view });
-  }
-  if (s.region.type === "polygon" && s.region.outline) {
-    for (const ring of M.rings) {
-      const pts = ring.map(([x, y]) => toMM(lay.main, view, ...view.point(x, y)));
-      line(pts.map(p => p[0]), pts.map(p => p[1]), s.region.outline_color, +s.region.outline_width_pt);
+  // main (unless only the single panels are shown)
+  let sbMain = null;
+  if (lay.main) {
+    let mv = viewArray(onMain && !c.show_image ? new Float32Array(n * 3) : comp, PW, PH, 3, s.view.rotate, s.view.flip);
+    let mainRGB = Float32Array.from(mv.a);
+    if (onMain && c.style !== "dots" && labB) cellLayer(mainRGB, labB, PW, PH, lay.main);
+    image(lay.main, toCanvas(mainRGB, mv.w, mv.h));
+    if (onMain && c.style === "dots") dots(lay.main, M.bbox, view);
+    sbMain = scalebar(lay.main, view, s.scalebar.length_um);
+    if (arrowsOnMain) arrows(lay.main, M.bbox, view);
+    hits.push({ rect: lay.main, bbox: M.bbox, view });
+    if (lay.cells) {
+      const base = viewArray(c.show_image ? comp : new Float32Array(n * 3), PW, PH, 3, s.view.rotate, s.view.flip);
+      const rgbC = Float32Array.from(base.a);
+      if (c.style !== "dots" && labB) cellLayer(rgbC, labB, PW, PH, lay.cells);
+      image(lay.cells, toCanvas(rgbC, base.w, base.h));
+      if (c.style === "dots") dots(lay.cells, M.bbox, view);
+      scalebar(lay.cells, view, sbMain);
+      if (arrowsOnMain) arrows(lay.cells, M.bbox, view);
+      hits.unshift({ rect: lay.cells, bbox: M.bbox, view });
+    }
+    if (s.region.type === "polygon" && s.region.outline) {
+      for (const ring of M.rings) {
+        const pts = ring.map(([x, y]) => toMM(lay.main, view, ...view.point(x, y)));
+        line(pts.map(p => p[0]), pts.map(p => p[1]), s.region.outline_color, +s.region.outline_width_pt);
+      }
     }
   }
   // inset; its data also feeds single-channel panels of the inset
@@ -727,26 +766,29 @@ async function drawAll() {
       ilab = lab ? cropNearest(lab, PW, PH, x0, y0, iw, ih, fx, fy) : null;
       if ((ib[2] - ib[0]) > iw * 1.5) warnings.push("The inset preview uses the reduced image; the rendered figure uses full resolution. Run <code>quattropak compose figure.json</code> after saving for a sharp inset preview.");
     }
-    let irgb = chans.length ? composite(inPlanes(chans), chans, iw * ih, ipm) : new Float32Array(iw * ih * 3);
-    if (onMain && !c.show_image) irgb = new Float32Array(iw * ih * 3);
-    const iv = viewArray(irgb, iw, ih, 3, s.view.rotate, s.view.flip), ir = Float32Array.from(iv.a);
-    if (onMain && c.style !== "dots" && ilab) { const il = ipm ? ilab.map((v, i) => ipm[i] ? v : 0) : ilab; cellLayer(ir, il, iw, ih, rect); }
-    image(rect, toCanvas(ir, iv.w, iv.h));
-    if (onMain && c.style === "dots") dots(rect, ib, iview);
-    sbInset = scalebar(rect, iview, s.inset.scalebar_um);
-    if (A) arrows(rect, ib, iview);
-    hits.unshift({ rect, bbox: ib, view: iview });
-    const [bx0, by0, bx1, by1] = view.rect(ib[0] - RX0, ib[1] - RY0, ib[2] - RX0, ib[3] - RY0);
-    const [X0, Y0] = toMM(lay.main, view, bx0, by0), [X1, Y1] = toMM(lay.main, view, bx1, by1);
-    const lw = +s.inset.box_width_pt, col = s.inset.box_color;
-    line([X0, X1, X1, X0, X0], [Y0, Y0, Y1, Y1, Y0], col, lw);
-    const [ix, iy, iW, iH] = rect;
-    line([ix, ix + iW, ix + iW, ix, ix], [iy, iy, iy + iH, iy + iH, iy], col, lw);
-    if (s.inset.connectors && s.inset.placement === "side") { line([X1, ix], [Y0, iy], col, lw * 0.75); line([X1, ix], [Y1, iy + iH], col, lw * 0.75); }
+    if (rect) {
+      let irgb = chans.length ? composite(inPlanes(chans), chans, iw * ih, ipm) : new Float32Array(iw * ih * 3);
+      if (onMain && !c.show_image) irgb = new Float32Array(iw * ih * 3);
+      const iv = viewArray(irgb, iw, ih, 3, s.view.rotate, s.view.flip), ir = Float32Array.from(iv.a);
+      if (onMain && c.style !== "dots" && ilab) { const il = ipm ? ilab.map((v, i) => ipm[i] ? v : 0) : ilab; cellLayer(ir, il, iw, ih, rect); }
+      image(rect, toCanvas(ir, iv.w, iv.h));
+      if (onMain && c.style === "dots") dots(rect, ib, iview);
+      sbInset = scalebar(rect, iview, s.inset.scalebar_um);
+      if (A) arrows(rect, ib, iview);
+      hits.unshift({ rect, bbox: ib, view: iview });
+      const [bx0, by0, bx1, by1] = view.rect(ib[0] - RX0, ib[1] - RY0, ib[2] - RX0, ib[3] - RY0);
+      const [X0, Y0] = toMM(lay.main, view, bx0, by0), [X1, Y1] = toMM(lay.main, view, bx1, by1);
+      const lw = +s.inset.box_width_pt, col = s.inset.box_color;
+      line([X0, X1, X1, X0, X0], [Y0, Y0, Y1, Y1, Y0], col, lw);
+      const [ix, iy, iW, iH] = rect;
+      line([ix, ix + iW, ix + iW, ix, ix], [iy, iy, iy + iH, iy + iH, iy], col, lw);
+      if (s.inset.connectors && s.inset.placement === "side") { line([X1, ix], [Y0, iy], col, lw * 0.75); line([X1, ix], [Y1, iy + iH], col, lw * 0.75); }
+    }
     $("insetInfo").textContent = `${((ib[2] - ib[0]) * PX).toFixed(0)} × ${((ib[3] - ib[1]) * PX).toFixed(0)} µm`;
   } else $("insetInfo").textContent = "";
   // singles: merged channels, then grey-only ones; of the main view or of the inset
-  const sbWhere = s.scalebar.singles;
+  const sbWhere = !showMain && s.scalebar.singles === false ? "first" : s.scalebar.singles;   // the panels carry the scale bar
+  const sbLen = sIn ? (showMain ? sbInset : s.inset.scalebar_um) : (showMain ? sbMain : s.scalebar.length_um);
   lay.singles.forEach((rect, i) => {
     const [ch, gray] = sl[i];
     let v;
@@ -754,7 +796,7 @@ async function drawAll() {
     else v = viewArray(singleRGB(cache["ch:" + chIndex(ch.name)], ch, n, pm, gray), PW, PH, 3, s.view.rotate, s.view.flip);
     image(rect, toCanvas(v.a, v.w, v.h));
     if (s.panels.singles_names) text(rect[0] + 0.8 * fmm, rect[1] + 0.8 * fmm, ch.label, gray ? "#ffffff" : ch.color);
-    if (sbWhere === true || (sbWhere === "first" && i === 0)) scalebar(rect, sv, sIn ? sbInset : sbMain);
+    if (sbWhere === true || (sbWhere === "first" && i === 0)) scalebar(rect, sv, sbLen);
     if (A && A.singles) arrows(rect, sIn ? ib : M.bbox, sv);
     hits.unshift({ rect, bbox: sIn ? ib : M.bbox, view: sv });
   });
@@ -790,11 +832,12 @@ async function drawAll() {
     line(bx, by, "#000000", 0.8); ctx.setLineDash([1, 1]); line(bx, by, "#ffffff", 0.8); ctx.setLineDash([]);  // black and white: visible on any image
   }
   // information and warnings
-  const dpi = +s.output.dpi, mainDpi = view.vw / (lay.main[2] / 25.4);
+  const dpi = +s.output.dpi, ref = lay.main || lay.singles[0], refView = lay.main ? view : sv, mainDpi = refView.vw / (ref[2] / 25.4);
   let si = `Figure <b>${lay.W.toFixed(0)} × ${lay.H.toFixed(1)} mm</b> → ${Math.round(lay.W / 25.4 * dpi)} × ${Math.round(lay.H / 25.4 * dpi)} px at ${dpi} dpi. `
-    + `Main image: ${(RW * PX).toFixed(0)} × ${(RH * PX).toFixed(0)} µm, image pixels at ${Math.round(mainDpi)} per inch`
-    + (mainDpi > dpi ? ` (reduced to ${dpi} dpi)` : " (native pixels)") + ".";
-  if (s.inset) si += ` Inset: ${(RW / (ib[2] - ib[0])).toFixed(1)}× enlarged relative to the main image.`;
+    + (lay.main ? "" : `Single-channel panels only (${lay.singles.length}), of ${sIn ? "the inset" : "the whole image"}: image pixels at ${Math.round(mainDpi)} per inch` + (mainDpi > dpi ? ` (reduced to ${dpi} dpi).` : " (native pixels)."))
+    + (!lay.main ? "" : `Main image: ${(RW * PX).toFixed(0)} × ${(RH * PX).toFixed(0)} µm, image pixels at ${Math.round(mainDpi)} per inch`
+    + (mainDpi > dpi ? ` (reduced to ${dpi} dpi)` : " (native pixels)") + ".");
+  if (s.inset && lay.main) si += ` Inset: ${(RW / (ib[2] - ib[0])).toFixed(1)}× enlarged relative to the main image.`;
   $("sizeinfo").innerHTML = si;
   const lum = h => { const [r, g, b] = hexRgb(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   if (sideBg === "#ffffff" && s.labels.position !== "overlay" && s.labels.position !== "none") {
@@ -814,6 +857,7 @@ async function drawAll() {
 // ------------------------------------------------------------------ mouse: position read-out and inset drawing
 function figMM(e) { const r = fig.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * lastLay.W, (e.clientY - r.top) / r.height * lastLay.H]; }
 function mainToImage(mm) {
+  if (!lastLay.main) return null;
   const [x, y, w, h] = lastLay.main;
   if (mm[0] < x || mm[0] > x + w || mm[1] < y || mm[1] > y + h) return null;
   const u = (mm[0] - x) / w * mainView.vw, v = (mm[1] - y) / h * mainView.vh, [rx, ry] = mainView.inverse(u, v);
@@ -934,7 +978,7 @@ function buildGroups() {
   });
   $("arrowInfo").textContent = A && A.items.length ? `${A.items.length} arrow${A.items.length > 1 ? "s" : ""}` : "";
 }
-function setDrawing(on) { drawing = on; if (on && arrowMode) setArrowMode(false); $("bDraw").classList.toggle("on", on); $("bDraw").textContent = on ? "Drag on the image…" : (spec.inset ? "Redraw inset" : "Draw inset"); fig.classList.toggle("drawing", on || arrowMode); }
+function setDrawing(on) { if (on !== drawing && spec.panels.main === false) schedule(); drawing = on; if (on && arrowMode) setArrowMode(false); $("bDraw").classList.toggle("on", on); $("bDraw").textContent = on ? "Drag on the image…" : (spec.inset ? "Redraw inset" : "Draw inset"); fig.classList.toggle("drawing", on || arrowMode); }
 $("bDraw").onclick = () => setDrawing(!drawing);
 $("bClear").onclick = () => { spec.inset = null; setDrawing(false); changed(); };
 
@@ -977,7 +1021,7 @@ for (const [id, cols] of Object.entries(COLOR_SETS)) {
 function nextColor() { const used = new Set(spec.channels.map(c => c.color.toLowerCase())); return CH_COLORS.find(c => !used.has(c)) || CH_COLORS[spec.channels.length % CH_COLORS.length]; }
 function addChannel(name) {
   const [lo, hi] = M.auto[name];
-  if ($("addTo").value === "extra") { spec.extra_channels.push({ name, label: name, min: lo, max: hi, gamma: 1 }); changed(true); return; }
+  if (advanced && $("addTo").value === "extra") { spec.extra_channels.push({ name, label: name, min: lo, max: hi, gamma: 1 }); changed(true); return; }
   spec.channels.push({ name, label: name, color: NUCLEAR.has(name.toLowerCase()) ? "#3d6bff" : nextColor(), min: lo, max: hi, gamma: 1 });
   changed(true);
 }
@@ -992,7 +1036,7 @@ function channelCard(ch, i, list, extra) {
     const top = sliderMax(ch.name), st = M.stats[ch.name];
     const d = document.createElement("div"); d.className = "chan" + (extra ? " extra" : "");
     d.innerHTML = `<div class="row">${extra ? '<span class="grey" title="grey"></span>' : `<input type="color" class="col" value="${ch.color}">`}<span class="name" title="${esc(ch.name)}">${esc(ch.name)}</span>
-      <button class="mini mv" title="${extra ? "move into the coloured image" : "show only as a grey panel"}">${extra ? "→ colour" : "→ grey"}</button>
+      <button class="mini mv${extra ? "" : " adv"}" title="${extra ? "move into the coloured image" : "show only as a grey panel"}">${extra ? "→ colour" : "→ grey"}</button>
       <button class="mini up" title="move up">↑</button><button class="mini dn" title="move down">↓</button><button class="mini x" title="remove">×</button></div>
       <div class="row"><input type="text" class="lab" value="" title="name shown in the figure"></div>
       <canvas title="drag to set the black (left) or white (right) point; histogram of the preview${st.zero_frac > 0.5 ? ", without the " + Math.round(st.zero_frac * 100) + "% zero pixels" : ""}"></canvas>
@@ -1052,6 +1096,7 @@ document.querySelectorAll("[data-k]").forEach(el => {
     let v;
     if (el.type === "checkbox") v = el.checked;
     else if (el.dataset.json) v = JSON.parse(el.value);
+    if (path === "panels.main" && v === false && spec.scalebar.singles === false) spec.scalebar.singles = "first";
     else if (el.type === "number") { if (el.value === "") { if (/vmin|vmax/.test(path)) v = null; else return; } else v = +el.value; }
     else if (el.dataset.num) v = +el.value;
     else v = el.value;
@@ -1074,6 +1119,8 @@ function syncControls() {
   });
   buildGroups();
   $("arrowMain").disabled = !spec.inset;
+  $("singlesWhere").disabled = spec.panels.main === false;
+  advNote();
   document.querySelectorAll("[data-fmt]").forEach(el => el.checked = spec.output.formats.includes(el.dataset.fmt));
   $("insetCtl").classList.toggle("dis", !spec.inset);
   $("polyCtl").classList.toggle("hidden", spec.region.type !== "polygon");
@@ -1137,6 +1184,38 @@ function buildPalette() {
 $("bPalAll").onclick = () => { const c = spec.cells; levelsOf(c).forEach((l, j) => { if (!c.palette[l]) c.palette[l] = PALETTE[j % PALETTE.length]; }); changed(); };
 $("bPalReset").onclick = () => { const c = spec.cells; c.palette = {}; levelsOf(c).forEach((l, j) => c.palette[l] = PALETTE[j % PALETTE.length]); changed(); };
 
+// ------------------------------------------------------------------ basic / advanced settings
+const UI_STORE = "quattropak:advanced";
+let advanced = false;
+function setAdvanced(on) {
+  advanced = !!on; $("advOn").checked = advanced;
+  document.body.classList.toggle("basic", !advanced);
+  if (!advanced && arrowMode) setArrowMode(false);
+  try { localStorage.setItem(UI_STORE, advanced ? "1" : "0"); } catch (e) { /* storage unavailable */ }
+  advNote();
+}
+function advancedInUse(s) {   // advanced settings that change the figure, named for the note in basic mode
+  const D = M.defaults, out = [];
+  if (s.panels.main === false) out.push("single panels only, no main image");
+  if (s.extra_channels.length) out.push(`${s.extra_channels.length} grey-only channel${s.extra_channels.length > 1 ? "s" : ""}`);
+  if (s.panels.singles_color === "gray") out.push("grey single panels");
+  if (s.panels.singles_view === "inset" && s.inset) out.push("single panels of the inset");
+  if (!s.panels.singles_merged) out.push("no panels for the coloured channels");
+  if (s.arrows && s.arrows.items.length) out.push(`${s.arrows.items.length} arrow${s.arrows.items.length > 1 ? "s" : ""}`);
+  if (s.cells) out.push("cells");
+  if (+s.view.rotate || s.view.flip) out.push("rotation / mirroring");
+  if (s.region.outline || (s.region.type === "polygon" && !s.region.blank_outside)) out.push("region options");
+  if (s.scalebar.singles !== false) out.push("scale bar on single panels");
+  for (const k of ["side_fill", "background", "font", "font_size_pt", "gap_mm"]) if (s.style[k] !== D.style[k]) { out.push("page and font style"); break; }
+  return out;
+}
+function advNote() {
+  const used = advanced ? [] : advancedInUse(spec);
+  $("advNote").innerHTML = used.length ? `Also in effect, from the advanced settings: ${esc(used.join(", "))}. <a href="#" id="advShow">Show them</a>` : "";
+  const a = $("advShow"); if (used.length && a) a.onclick = e => { e.preventDefault(); setAdvanced(true); };
+}
+$("advOn").onchange = e => setAdvanced(e.target.checked);
+
 // ------------------------------------------------------------------ state
 function save() { try { localStorage.setItem(STORE, JSON.stringify(spec)); } catch (e) { /* storage unavailable */ } }
 function changed(rebuildChannels) {
@@ -1177,8 +1256,9 @@ $("fLoad").onchange = async e => {
     if (stored) { const s = withDefaults(JSON.parse(stored)); if (s.image && s.image.path === spec.image.path) spec = s; }
   } catch (e) { /* ignore broken or blocked storage */ }
   $("hmeta").textContent = `${M.image.name} · ${spec.region.name ? spec.region.name + " · " : ""}${(RW * PX).toFixed(0)} × ${(RH * PX).toFixed(0)} µm · ${M.image.channels.length} channels · ${PX} µm/px · preview ${PW} × ${PH} px · v${M.version}`;
+  try { advanced = localStorage.getItem(UI_STORE) === "1"; } catch (e) { /* storage unavailable */ }
   await ensure();
-  buildChannels(); syncControls();
+  buildChannels(); syncControls(); setAdvanced(advanced);
   $("loading").classList.add("hidden");
   await drawAll();
   new ResizeObserver(() => schedule()).observe($("figwrap"));

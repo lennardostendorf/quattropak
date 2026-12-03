@@ -107,3 +107,30 @@ def test_singles_of_inset_use_inset_scale(data):
     r = p.lay["singles"][0]
     assert r[3] / r[2] == pytest.approx(40 / 80)  # the inset's aspect, not the region's 300/400
     render(spec, out_base="s")
+
+
+def test_single_panels_only(data):
+    """panels.main false: the figure is only the grid of single-channel panels, at full width,
+    with a scale bar on the first panel even though none was asked for on the singles."""
+    with pytest.raises(ValueError):
+        normalize(base_spec(panels={"main": False, "singles_merged": False}))
+    spec = base_spec(panels={"main": False, "singles_color": "gray", "singles_view": "inset"},
+                     inset={"bbox_px": [100, 100, 180, 160]}, extra_channels=[{"name": "Ki67", "min": 0, "max": 50000}],
+                     style={"background": "white", "gap_mm": 1},
+                     output={"basename": "f", "width_mm": 120, "dpi": 300, "formats": ["png"]})
+    p = prepare(spec)
+    lay = p.lay
+    assert lay["main"] is None and lay["inset"] is None and lay["side"] is None and len(lay["singles"]) == 3
+    assert lay["singles"][-1][0] + lay["singles"][-1][2] == pytest.approx(120)
+    assert lay["singles"][0][3] / lay["singles"][0][2] == pytest.approx(60 / 80)   # the inset's proportions
+    render(spec, out_base="f")
+    im = np.asarray(Image.open("f.png").convert("RGB")).astype(int)
+    assert abs(im.shape[0] - _px(lay["H"], 300)) <= 1
+    txt = open("f_legend.txt").read()
+    assert "Only single-channel panels are shown (of the inset)" in txt and "Scale bar on the single-channel panels" in txt
+    # the scale bar (white) sits in the bottom-right corner of the first panel only
+    def corner(rect):
+        x, y, w, h = rect
+        return im[_px(y + 0.8 * h, 300):_px(y + h, 300) - 2, _px(x + 0.6 * w, 300):_px(x + w, 300) - 2]
+    assert (corner(lay["singles"][0]) == 255).all(axis=-1).sum() > 20
+    assert (corner(lay["singles"][1]) == 255).all(axis=-1).sum() == 0

@@ -105,6 +105,11 @@ const scen = [
     s.panels.singles = "below"; s.panels.singles_view = "inset"; s.scalebar.singles = "first"; s.view.rotate = 90;
     s.arrows = merge(M.defaults.arrows_defaults, { items: [{ x: 120, y: 130, group: 1, angle: 135 }, { x: 10, y: 10, group: 0, angle: 0 }],
       groups: [{ label: "", color: "#ffffff" }, { label: "T cells", color: "#ff0000" }], shape: "arrow" }); }],
+  ["single panels only, of the inset, with arrows", (s) => {
+    s.panels.main = false; s.panels.singles_view = "inset"; s.panels.singles_color = "gray";
+    s.extra_channels = [{ name: "Ki67", label: "Ki67", min: 0, max: 50000, gamma: 1 }];
+    s.arrows = merge(M.defaults.arrows_defaults, { items: [{ x: 120, y: 130, group: 0, angle: 135 }], groups: [{ label: "T", color: "#ff0000" }] }); }],
+  ["single panels only, whole image, cells set", (s) => { s.panels.main = false; s.inset = null; s.labels.position = "left"; s.cells.color_by = "cluster"; s.cells.column = "cluster"; }],
   ["arrows on the whole image, no inset, singles right", (s) => {
     s.inset = null; s.panels.singles = "right"; s.panels.singles_merged = false;
     s.extra_channels = [{ name: "Ki67", label: "Ki67", min: 0, max: 50000, gamma: 1 }];
@@ -142,9 +147,19 @@ await drawAll();
 out.arrow = clone(spec.arrows.items);
 out.removed = removeArrowNear(centre) && spec.arrows.items.length === 0;
 // moving a channel between the coloured image and the grey panels
-spec.extra_channels = []; $("addTo").value = "extra"; addChannel("Ki67");
+spec.extra_channels = []; $("addTo").value = "extra";
+setAdvanced(false); addChannel("Ki67"); out.basicAdd = [spec.channels.length, spec.extra_channels.length];  // basic: into the colour image
+spec.channels.pop(); setAdvanced(true); addChannel("Ki67");
 out.extraNames = spec.extra_channels.map((c) => c.name);
-// 5. colour set buttons
+// 5. single panels only: no main panel, a scale bar on the first panel; drawing an inset shows the main image again
+spec = clone(BASE); spec.cells = null; spec.panels.main = false; spec.scalebar.singles = false;
+await drawAll();
+out.facets = { main: lastLay.main, n: lastLay.singles.length, W: lastLay.W, right: Math.max(...lastLay.singles.map(r => r[0] + r[2])) };
+setDrawing(true); await drawAll(); out.drawingMain = !!lastLay.main; setDrawing(false); await drawAll();
+out.afterDrawing = lastLay.main;
+// 6. the note in basic mode names advanced settings in use
+setAdvanced(false); spec.arrows = merge(M.defaults.arrows_defaults, { items: [{ x: 1, y: 1 }] }); out.inUse = advancedInUse(spec);
+// 7. colour set buttons
 spec = clone(BASE); $("bCYM").onclick(); out.cym = spec.channels.map((c) => c.color);
 $("bRGB").onclick(); out.rgb = spec.channels.map((c) => c.color);
 console.log(JSON.stringify(out));
@@ -181,7 +196,11 @@ def test_composer_runs(data, tmp_path):
     a = r["arrow"]
     assert len(a) == 1 and a[0]["group"] == 0 and a[0]["angle"] == 135
     assert abs(a[0]["x"] - 140) < 0.11 and abs(a[0]["y"] - 130) < 0.11
-    assert r["removed"] and r["extraNames"] == ["Ki67"]
+    assert r["removed"] and r["extraNames"] == ["Ki67"] and r["basicAdd"] == [3, 0]
+    f = r["facets"]
+    assert f["main"] is None and f["n"] == 2 and f["right"] == pytest.approx(f["W"])
+    assert r["drawingMain"] and r["afterDrawing"] is None
+    assert "single panels only, no main image" in r["inUse"] and "1 arrow" in r["inUse"]
 
     # main panel = Python composite of the same preview data, rotated 90 and mirrored
     ch = _chunks(html)

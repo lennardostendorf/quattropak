@@ -47,6 +47,15 @@ CASES = [
      {"aspect": 1.3, "inset_aspect": 0.5, "singles_aspect": 0.5, "labels": ["x"], "singles": 7,
       "legend": {"kind": "cluster", "title": "population", "entries": ["T", "B"]}, "arrow_legend": ["ILC3"]}),
 ]
+CASES += [
+    (spec(panels={"main": False, "singles_view": "inset"}, inset={"bbox_px": [0, 0, 10, 20]}),
+     {"aspect": 0.8, "inset_aspect": 2.0, "singles_aspect": 2.0, "labels": ["x"], "singles": 4}),
+    (spec(panels={"main": False, "singles_columns": 3}, labels={"position": "left"}),
+     {"aspect": 0.6, "labels": ["x"], "singles": 7, "arrow_legend": ["T cells", "B"]}),
+    (spec(panels={"main": False}, style={"gap_mm": 0.5}),
+     {"aspect": 1.1, "labels": ["x", "y"], "singles": 2, "arrow_legend": ["a"],
+      "legend": {"kind": "cluster", "title": "p", "entries": ["T"]}}),
+]
 ARROWS = [[(3.0, 4.0), 135, 2.1, "head"], [(0.0, 0.0), 0, 5.0, "arrow"], [(10.5, 2.25), 287, 1.7, "head"]]
 
 
@@ -55,7 +64,9 @@ def test_layout_fills_width():
         lay = layout(s, info)
         right = max(r[0] + r[2] for r in [lay["main"], lay["inset"], lay["cells"], lay["side"], *lay["singles"]] if r)
         assert right == pytest.approx(s["output"]["width_mm"], abs=1e-6)
-        assert lay["H"] >= lay["main"][3]
+        assert lay["H"] >= (lay["main"] or lay["singles"][0])[3]
+        if not s["panels"]["main"]:   # only the grid (and the arrow legend): no names, no cell legend
+            assert lay["labels"] == [] and lay["legend"] is None and min(r[0] for r in lay["singles"] + [lay["side"] or [9e9]]) == 0
 
 
 def test_helpers():
