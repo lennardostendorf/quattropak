@@ -159,7 +159,22 @@ setDrawing(true); await drawAll(); out.drawingMain = !!lastLay.main; setDrawing(
 out.afterDrawing = lastLay.main;
 // 6. the note in basic mode names advanced settings in use
 setAdvanced(false); spec.arrows = merge(M.defaults.arrows_defaults, { items: [{ x: 1, y: 1 }] }); out.inUse = advancedInUse(spec);
-// 7. colour set buttons
+// 7. the controls: every kind of input sets the spec value it stands for
+spec = clone(BASE);
+const ctl = (k, props) => applyControl(Object.assign({ dataset: { k }, tagName: "INPUT", type: "text", value: "" }, props));
+ctl("panels.singles_names", { type: "checkbox", checked: false });
+ctl("scalebar.show", { type: "checkbox", checked: false });
+ctl("scalebar.singles", { tagName: "SELECT", dataset: { k: "scalebar.singles", json: "1" }, value: "false" });
+ctl("panels.main", { tagName: "SELECT", dataset: { k: "panels.main", json: "1" }, value: "false" });
+ctl("view.rotate", { tagName: "SELECT", dataset: { k: "view.rotate", num: "1" }, value: "90" });
+ctl("style.gap_mm", { type: "number", value: "2.5" });
+ctl("output.width_mm", { type: "number", value: "" });   // emptied while typing: unchanged
+ctl("style.font", { value: "Helvetica" });
+ctl("labels.position", { tagName: "SELECT", value: "left" });
+out.controls = { names: spec.panels.singles_names, show: spec.scalebar.show, sbSingles: spec.scalebar.singles, main: spec.panels.main,
+  rotate: spec.view.rotate, gap: spec.style.gap_mm, width: spec.output.width_mm, font: spec.style.font, labels: spec.labels.position };
+ctl("panels.singles_names", { type: "checkbox", checked: true }); out.namesBack = spec.panels.singles_names;
+// 8. colour set buttons
 spec = clone(BASE); $("bCYM").onclick(); out.cym = spec.channels.map((c) => c.color);
 $("bRGB").onclick(); out.rgb = spec.channels.map((c) => c.color);
 console.log(JSON.stringify(out));
@@ -201,6 +216,10 @@ def test_composer_runs(data, tmp_path):
     assert f["main"] is None and f["n"] == 2 and f["right"] == pytest.approx(f["W"])
     assert r["drawingMain"] and r["afterDrawing"] is None
     assert "single panels only, no main image" in r["inUse"] and "1 arrow" in r["inUse"]
+    # controls: checkboxes switch off and on, true/false lists give booleans, hiding the main image
+    # puts the scale bar on the first panel
+    assert r["controls"] == {"names": False, "show": False, "sbSingles": "first", "main": False, "rotate": 90, "gap": 2.5,
+                             "width": 180, "font": "Helvetica", "labels": "left"} and r["namesBack"] is True
 
     # main panel = Python composite of the same preview data, rotated 90 and mirrored
     ch = _chunks(html)

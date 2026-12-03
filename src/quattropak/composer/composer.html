@@ -1087,23 +1087,31 @@ $("filter").oninput = buildOthers;
 // ------------------------------------------------------------------ option controls
 function getK(path, root) { return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), root || spec); }
 function setK(path, v) { const ks = path.split("."), last = ks.pop(); const o = ks.reduce((o, k) => o[k], spec); o[last] = v; }
+// the value a control stands for; undefined: leave the spec as it is
+function controlValue(el, path) {
+  if (el.type === "checkbox") return el.checked;
+  if (el.dataset.json) return JSON.parse(el.value);
+  if (el.type === "number") {
+    if (el.value === "") return /vmin|vmax/.test(path) ? null : undefined;
+    return +el.value;
+  }
+  if (el.dataset.num) return +el.value;
+  return el.value;
+}
+function applyControl(el) {
+  const path = el.dataset.k;
+  if (path.startsWith("inset.") && !spec.inset) return;
+  if (path.startsWith("cells.") && !spec.cells) return;
+  if (path.startsWith("arrows.")) ensureArrows();
+  const v = controlValue(el, path);
+  if (v === undefined) return;
+  setK(path, v);
+  if (path === "panels.main" && v === false && spec.scalebar.singles === false) spec.scalebar.singles = "first";
+  if (path === "cells.color_by" || path === "cells.column") prepareColumn();
+  changed(path === "region.blank_outside");
+}
 document.querySelectorAll("[data-k]").forEach(el => {
-  el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", () => {
-    const path = el.dataset.k;
-    if (path.startsWith("inset.") && !spec.inset) return;
-    if (path.startsWith("cells.") && !spec.cells) return;
-    if (path.startsWith("arrows.")) ensureArrows();
-    let v;
-    if (el.type === "checkbox") v = el.checked;
-    else if (el.dataset.json) v = JSON.parse(el.value);
-    if (path === "panels.main" && v === false && spec.scalebar.singles === false) spec.scalebar.singles = "first";
-    else if (el.type === "number") { if (el.value === "") { if (/vmin|vmax/.test(path)) v = null; else return; } else v = +el.value; }
-    else if (el.dataset.num) v = +el.value;
-    else v = el.value;
-    setK(path, v);
-    if (path === "cells.color_by" || path === "cells.column") prepareColumn();
-    changed(path === "region.blank_outside");
-  });
+  el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", () => applyControl(el));
 });
 document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => { spec.output.width_mm = +b.dataset.w; changed(); });
 document.querySelectorAll("[data-fmt]").forEach(el => el.onchange = () => {
