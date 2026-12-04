@@ -63,7 +63,7 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
 .hidden{display:none!important}
 body.basic .adv{display:none!important}
 body:not(.basic) .basiconly{display:none}
-.advsw{display:flex;align-items:center;gap:5px;font-size:12.5px;border:1px solid var(--line);border-radius:6px;padding:3px 8px;cursor:pointer;user-select:none}
+.advsw{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:6px;padding:5px 8px;margin-bottom:8px;cursor:pointer;user-select:none}
 .advsw:has(input:checked){background:var(--acc2);border-color:var(--acc)}
 #advNote{font-size:12px;color:var(--muted);background:var(--acc2);border-radius:6px;padding:5px 8px;margin-bottom:8px}
 #advNote:empty{display:none}
@@ -76,7 +76,6 @@ body:not(.basic) .basiconly{display:none}
   <span id="logo" title="Quattropak">__LOGO_SVG__</span><h1>quattropak</h1>
   <span class="meta" id="hmeta"></span>
   <span class="sp"></span>
-  <label class="advsw" title="Show all settings: grey and grey-only panels, panels of the inset, arrows, cells, rotation, fonts …"><input type="checkbox" id="advOn">Advanced settings</label>
   <button id="bLoad" title="Load a figure spec saved earlier">Load spec…</button>
   <input type="file" id="fLoad" accept=".json,application/json" class="hidden">
   <button id="bReset" title="Back to the settings this composer was made with">Reset</button>
@@ -84,7 +83,7 @@ body:not(.basic) .basiconly{display:none}
   <button id="bSave" class="primary" title="Download the spec; render it with quattropak render">Save figure.json</button>
 </header>
 <div id="intro">
-  <p>Choose channels and colours on the left and the figure layout on the right; the preview shows the figure at its printed proportions. <b>Draw inset</b>, then drag a box on the main image for a zoomed-in inset.<span class="adv"> <b>Place arrows</b>, then click on any image panel: each arrow appears at the same spot in the inset and in every single-channel panel.</span> <span class="basiconly">Switch on <b>Advanced settings</b> for grey panels, arrows, cells and more.</span> The preview uses a reduced copy of the image: <b>Save figure.json</b>, then <code>quattropak render figure.json</code> builds the figure at full resolution (PDF, SVG, PNG, TIFF). Keep the JSON with the figure: it rebuilds it exactly.</p>
+  <p>Choose channels and colours on the left and the figure layout on the right; the preview shows the figure at its printed proportions. <b>Draw inset</b>, then drag a box on the main image for a zoomed-in inset.<span class="adv"> <b>Place arrows</b>, then click on any image panel: each arrow appears at the same spot in the inset and in every single-channel panel.</span> <span class="basiconly">Switch on <b>Advanced settings</b> (top of the right column) for grey panels, arrows, cells and more.</span> The preview uses a reduced copy of the image: <b>Save figure.json</b>, then <code>quattropak render figure.json</code> builds the figure at full resolution (PDF, SVG, PNG, TIFF). Keep the JSON with the figure: it rebuilds it exactly.</p>
 </div>
 <div id="app">
   <aside id="left">
@@ -107,6 +106,7 @@ body:not(.basic) .basiconly{display:none}
     <div id="warnings"></div>
   </section>
   <aside id="right">
+    <label class="advsw" title="Show all settings: grey and grey-only panels, panels of the inset, arrows, cells, rotation, fonts …"><input type="checkbox" id="advOn">Advanced settings</label>
     <div id="advNote"></div>
     <details open><summary>Layout</summary>
       <div class="row adv"><span class="lbl">main image</span><select data-k="panels.main" data-json="1" title="hide it for a figure of single-channel panels only"><option value="true">shown</option><option value="false">hidden: single panels only</option></select></div>
