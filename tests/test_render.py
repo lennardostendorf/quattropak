@@ -188,7 +188,7 @@ def test_cells_without_channels(data):
                          output={"basename": "only", "width_mm": 80, "dpi": 100, "formats": ["png", "svg"]})
         files = render(spec, out_base="only")
         assert any(f.name == "only.png" for f in files)
-        assert "Cells:" in (data["dir"] / "only_legend.txt").read_text()
+        assert "Cells:" in (data["dir"] / "suppl" / "only_legend.txt").read_text()
 
 
 def test_render_dots_without_mask(data):
