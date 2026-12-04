@@ -175,6 +175,15 @@ spec.labels.style = "(a)"; relabel(null, true); out.styled = spec.panels.map(p =
 out.labelText = [0, 1, 25, 26, 27, 701, 702].map(i => labelText(i, "A"));
 // 7. auto layout with page width 120 and the saved layout
 spec.page.width_mm = 120; autoLayout(); out.auto120 = R(); out.saved = cleanSpec();
+// 8. Reset (after confirming) brings back the starting layout, panel order and letters; Undo returns to the changes
+remember(); spec.panels.reverse(); P.reverse(); spec.gap_mm = 9;
+const changedNames = P.map(p => p.name);
+globalThis.confirm = () => false; $("bReset").onclick(); out.declined = P.map(p => p.name).join() === changedNames.join();
+globalThis.confirm = () => true; $("bReset").onclick();
+out.reset = { rects: R(), names: P.map(p => p.name), labels: spec.panels.map(p => p.label), width: spec.page.width_mm, gap: spec.gap_mm, style: spec.labels.style };
+out.startNames = M.panels.map(p => p.name);
+undo(); out.undoReset = { names: P.map(p => p.name), gap: spec.gap_mm, width: spec.page.width_mm };
+out.changedNames = changedNames;
 console.log(JSON.stringify(out));
 """
 
@@ -227,3 +236,11 @@ def test_assembler_runs(panels, tmp_path):
     json.dump(saved, open("layout.json", "w"))
     files = render_assembly(load_layout("layout.json"), out_base="whole", formats=["png"])
     assert abs(Image.open(files[0]).size[0] - 120 / 25.4 * 600) < 1
+
+    # Reset: nothing happens unless confirmed; then the starting layout, order, letters and settings
+    # are back, and Undo returns to the changed state
+    assert r["declined"]
+    rs = r["reset"]
+    assert sum(rs["rects"], []) == pytest.approx(sum(r["start"], [])) and rs["names"] == r["startNames"]
+    assert rs["labels"] == ["A", "B", "C"] and rs["width"] == 180 and rs["gap"] == 4 and rs["style"] == "A"
+    assert r["undoReset"] == {"names": r["changedNames"], "gap": 9, "width": 120}
