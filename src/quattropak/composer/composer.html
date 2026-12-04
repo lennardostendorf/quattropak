@@ -39,6 +39,7 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
 .row .lbl{color:var(--muted);min-width:76px}
 .chan{border:1px solid var(--line);border-radius:7px;padding:5px 7px;margin:6px 0}
 .chan .name{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chan select.name{font:inherit;font-weight:600;padding:1px 2px;cursor:pointer}
 .chan .lab{width:100%}
 .chan .rng{display:grid;grid-template-columns:30px 1fr 74px;gap:4px;align-items:center;margin:2px 0}
 .chan .rng input[type=range]{width:100%}
@@ -95,7 +96,8 @@ body:not(.basic) .basiconly{display:none}
     <div class="adv"><h2 style="margin-top:12px">Grey panels only</h2>
     <div class="small">Shown as grey single-channel panels, not mixed into the coloured image.</div>
     <div id="extras"></div></div>
-    <div class="row" style="margin-top:10px"><input type="text" id="filter" placeholder="filter channels" style="flex:1"></div>
+    <div class="row" style="margin-top:10px"><input type="text" id="filter" placeholder="filter channels" style="flex:1;min-width:0">
+      <button class="mini" id="bAllGrey" title="Add every channel listed below (all that match the filter) as a grey single-channel panel; switches on the advanced settings, where grey panels are edited">Add all as greyscale</button></div>
     <div class="row adv"><span class="small">Click to add to</span><select id="addTo"><option value="merge">the coloured image</option><option value="extra">grey panels only</option></select></div>
     <div id="others"></div>
   </aside>
@@ -1025,6 +1027,21 @@ function addChannel(name) {
   spec.channels.push({ name, label: name, color: NUCLEAR.has(name.toLowerCase()) ? "#3d6bff" : nextColor(), min: lo, max: hi, gamma: 1 });
   changed(true);
 }
+function addAllGrey() {   // every channel on the board (as filtered) as a grey-only panel
+  const names = otherNames();
+  if (!names.length) return;
+  for (const name of names) { const [lo, hi] = M.auto[name]; spec.extra_channels.push({ name, label: name, min: lo, max: hi, gamma: 1 }); }
+  if (spec.panels.singles === "none") spec.panels.singles = "below";
+  if (!advanced) setAdvanced(true);
+  changed(true);
+}
+$("bAllGrey").onclick = addAllGrey;
+function switchMarker(ch, name) {   // another marker in the same place and colour, set up as if newly added
+  if (name === ch.name || chIndex(name) < 0 || spec.channels.concat(spec.extra_channels).some(c => c.name === name)) return;
+  const [lo, hi] = M.auto[name];
+  Object.assign(ch, { name, label: name, min: lo, max: hi, gamma: 1 });
+  changed(true);
+}
 function buildChannels() {
   for (const [boxId, list, extra] of [["chans", spec.channels, false], ["extras", spec.extra_channels, true]]) {
     const box = $(boxId); box.innerHTML = "";
@@ -1035,7 +1052,9 @@ function buildChannels() {
 function channelCard(ch, i, list, extra) {
     const top = sliderMax(ch.name), st = M.stats[ch.name];
     const d = document.createElement("div"); d.className = "chan" + (extra ? " extra" : "");
-    d.innerHTML = `<div class="row">${extra ? '<span class="grey" title="grey"></span>' : `<input type="color" class="col" value="${ch.color}">`}<span class="name" title="${esc(ch.name)}">${esc(ch.name)}</span>
+    const used = new Set(spec.channels.concat(spec.extra_channels).map(c => c.name));
+    const opts = M.image.channels.filter(n => n === ch.name || !used.has(n)).map(n => `<option${n === ch.name ? " selected" : ""}>${esc(n)}</option>`).join("");
+    d.innerHTML = `<div class="row">${extra ? '<span class="grey" title="grey"></span>' : `<input type="color" class="col" value="${ch.color}">`}<select class="name" title="${esc(ch.name)}: choose another marker to show in its place${extra ? "" : ", in the same colour"}">${opts}</select>
       <button class="mini mv${extra ? "" : " adv"}" title="${extra ? "move into the coloured image" : "show only as a grey panel"}">${extra ? "→ colour" : "→ grey"}</button>
       <button class="mini up" title="move up">↑</button><button class="mini dn" title="move down">↓</button><button class="mini x" title="remove">×</button></div>
       <div class="row"><input type="text" class="lab" value="" title="name shown in the figure"></div>
@@ -1049,6 +1068,7 @@ function channelCard(ch, i, list, extra) {
     const sync = () => { q(".rmin").value = toSlider(ch.min, top); q(".rmax").value = toSlider(ch.max, top); q(".nmin").value = ch.min; q(".nmax").value = ch.max; q(".gam").value = ch.gamma; drawHist(q("canvas"), ch); };
     const set = (k, v) => { ch[k] = v; if (ch.max <= ch.min) { if (k === "min") ch.max = ch.min + 1; else ch.min = Math.max(0, ch.max - 1); } sync(); changed(); };
     if (!extra) q(".col").oninput = e => { ch.color = e.target.value; drawHist(q("canvas"), ch); changed(); };
+    q(".name").onchange = e => switchMarker(ch, e.target.value);
     q(".lab").oninput = e => { ch.label = e.target.value; changed(); };
     q(".rmin").oninput = e => set("min", fromSlider(+e.target.value, top));
     q(".rmax").oninput = e => set("max", fromSlider(+e.target.value, top));
@@ -1074,13 +1094,19 @@ function channelCard(ch, i, list, extra) {
     ensure().then(sync);
     return d;
 }
-function buildOthers() {
+function otherNames() {   // channels not in the figure yet that match the filter, as listed on the board
   const f = $("filter").value.trim().toLowerCase(), shown = new Set(spec.channels.concat(spec.extra_channels).map(c => c.name));
+  return M.image.channels.filter(name => !shown.has(name) && !(f && !name.toLowerCase().includes(f)));
+}
+function buildOthers() {
+  const names = otherNames(), filtered = $("filter").value.trim() !== "";
   $("others").innerHTML = "";
-  for (const name of M.image.channels) {
-    if (shown.has(name) || (f && !name.toLowerCase().includes(f))) continue;
+  for (const name of names) {
     const b = document.createElement("button"); b.textContent = name; b.onclick = () => addChannel(name); $("others").appendChild(b);
   }
+  const g = $("bAllGrey");
+  g.textContent = filtered ? `Add these ${names.length} as greyscale` : "Add all as greyscale";
+  g.disabled = !names.length;
 }
 $("filter").oninput = buildOthers;
 

@@ -177,6 +177,21 @@ ctl("panels.singles_names", { type: "checkbox", checked: true }); out.namesBack 
 // 8. colour set buttons
 spec = clone(BASE); $("bCYM").onclick(); out.cym = spec.channels.map((c) => c.color);
 $("bRGB").onclick(); out.rgb = spec.channels.map((c) => c.color);
+// 9. "add all as greyscale" (all channels on the board, as filtered); switching a card's marker in place
+spec = clone(BASE); spec.cells = null; setAdvanced(false);
+$("filter").value = "zzz"; out.noneToAdd = otherNames().length;
+$("filter").value = "ki"; addAllGrey();
+out.allGrey = { extras: spec.extra_channels.map((c) => c.name), range: [spec.extra_channels[0].min, spec.extra_channels[0].max],
+  singles: spec.panels.singles, advanced, left: otherNames().length };
+await drawAll(); out.allGreySingles = lastLay.singles.length;
+$("filter").value = "";
+spec = clone(BASE); spec.cells = null; spec.channels[1].gamma = 2; spec.channels[1].label = "CD3 T cells";
+const colBefore = spec.channels[1].color;
+out.cardOptions = channelCard(spec.channels[0], 0, spec.channels, false).innerHTML.match(/<option[^>]*>[^<]*/g);
+switchMarker(spec.channels[1], "Ki67"); switchMarker(spec.channels[1], "no such marker"); switchMarker(spec.channels[1], "DAPI");
+const sw = spec.channels[1];
+out.switched = { names: spec.channels.map((c) => c.name), label: sw.label, colour: sw.color === colBefore, range: [sw.min, sw.max], gamma: sw.gamma };
+await drawAll(); out.switchedSingles = lastLay.singles ? lastLay.singles.length : 0;
 console.log(JSON.stringify(out));
 """
 
@@ -220,6 +235,17 @@ def test_composer_runs(data, tmp_path):
     # puts the scale bar on the first panel
     assert r["controls"] == {"names": False, "show": False, "sbSingles": "first", "main": False, "rotate": 90, "gap": 2.5,
                              "width": 180, "font": "Helvetica", "labels": "left"} and r["namesBack"] is True
+    # "add all as greyscale" adds what the board lists (here filtered to Ki67) as grey panels, with the
+    # auto range, shows single panels and the advanced settings where grey panels are edited
+    ki_auto = man["auto"]["Ki67"]
+    assert r["noneToAdd"] == 0
+    assert r["allGrey"] == {"extras": ["Ki67"], "range": ki_auto, "singles": "below", "advanced": True, "left": 0}
+    assert r["allGreySingles"] == 3
+    # a card's marker list: its own marker (selected) and the unused ones, not the other card's
+    assert r["cardOptions"] == ["<option selected>DAPI", "<option>Ki67"]
+    # switching keeps place and colour, takes the new marker's name and auto range; unknown markers and
+    # markers already in the figure are ignored
+    assert r["switched"] == {"names": ["DAPI", "Ki67"], "label": "Ki67", "colour": True, "range": ki_auto, "gamma": 1}
 
     # main panel = Python composite of the same preview data, rotated 90 and mirrored
     ch = _chunks(html)
