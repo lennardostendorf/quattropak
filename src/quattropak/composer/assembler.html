@@ -67,6 +67,7 @@ summary{cursor:pointer;font-weight:600;padding:2px 0}
   <button id="bUndo" title="Undo (Ctrl+Z)">Undo</button>
   <button id="bLoad" title="Apply a layout saved earlier">Load layout…</button>
   <input type="file" id="fLoad" accept=".json,application/json" class="hidden">
+  <button id="bReset" title="Back to the layout this page was made with: panel order, places, sizes, letters and settings (Undo brings your changes back)">Reset</button>
   <button id="bSave" class="primary" title="Download the layout; build the figure with quattropak render">Save layout.json</button>
 </header>
 <div id="intro">
@@ -414,6 +415,13 @@ $("bRelPos").onclick = () => { remember(); relabel(readingOrder(rectsOf())); dra
 $("bRelList").onclick = () => { remember(); relabel(spec.panels.map((_, i) => i)); draw(); save(); };
 $("bAuto").onclick = () => { remember(); autoLayout(); draw(); save(); };
 $("bUndo").onclick = undo;
+function reset() {   // the starting layout: panel order, places, letters and settings; undoable
+  remember();
+  spec = clone(BASE); P = M.panels.slice(); sel = -1;
+  if (spec.panels.some(p => p.x_mm == null || p.w_mm == null)) autoLayout();
+  buildItems(); syncControls(); draw(); save();
+}
+$("bReset").onclick = () => { if (confirm("Discard your changes and go back to the starting layout? Undo brings them back.")) reset(); };
 
 // ------------------------------------------------------------------ save / load
 function save() { try { localStorage.setItem(STORE, JSON.stringify(spec)); } catch (e) { /* storage unavailable */ } }
