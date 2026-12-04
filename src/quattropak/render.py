@@ -166,7 +166,7 @@ def prepare(spec: dict, spec_path=None, root=None) -> Prepared:
         ib = (max(int(x0), 0), max(int(y0), 0), min(int(x1), img.width), min(int(y1), img.height))
         iview = View(ib[2] - ib[0], ib[3] - ib[1], v["rotate"], v["flip"])
     df, mask, legend = None, None, None
-    if spec["cells"]:
+    if spec["cells"] and spec["panels"]["main"]:   # cells are drawn on the main image or beside it
         mask, df_all = load_cells(spec, img, bbox, spec_path, root)
         df = cells_in_region(spec, df_all, mask, bbox, geom)
         legend = legend_info(spec, df)
@@ -301,117 +301,127 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
     arrows_on_main = bool(arr) and (arr["main"] or not p.inset_bbox)
     chans = s["channels"]
     main = lay["main"]
-    main_planes, rshape, rmask = _read(p, p.bbox, p.view, main[2], p.geom)
-    comp = composite(main_planes, chans) if chans else np.zeros((*rshape, 3), np.float32)
-
-    # cells
+    show_main = main is not None
+    sb_main = sb_inset = None
     c = s["cells"]
-    cells_rgb = None
-    lut = None
-    if c and p.mask is not None:
-        if p.cells_df is not None:
-            ids, rgb, ok = cell_colors(p.cells_df, c)
-        else:
-            ids, rgb, ok = np.zeros(0, np.int64), np.zeros((0, 3), np.float32), np.zeros(0, bool)
-        mx = int(p.mask.lab.max())
-        if c["color_by"] == "none" or p.cells_df is None:
-            lut = np.zeros((mx + 1, 4), np.float32)
-            lut[1:, :3] = hex_rgb(c["outline_color"])
-            lut[1:, 3] = 1
-        else:
-            lut = lut_for(ids, rgb, ok, mx)
+    if show_main:
+        main_planes, rshape, rmask = _read(p, p.bbox, p.view, main[2], p.geom)
+        comp = composite(main_planes, chans) if chans else np.zeros((*rshape, 3), np.float32)
 
-    def cell_layer(base, bbox, shape, view: View, rect, geom=None):
-        lab = resize_labels(p.mask.crop(bbox), shape)
-        if geom is not None and s["region"]["blank_outside"]:
-            lab = np.where(polygon_mask(geom, bbox, shape), lab, 0)
-        vlab = view.array(lab)
-        px_per_pt = vlab.shape[1] / (rect[2] / PT_MM)
-        return draw_cells(base, vlab, lut, c, px_per_pt)
+        # cells
+        c = s["cells"]
+        cells_rgb = None
+        lut = None
+        if c and p.mask is not None:
+            if p.cells_df is not None:
+                ids, rgb, ok = cell_colors(p.cells_df, c)
+            else:
+                ids, rgb, ok = np.zeros(0, np.int64), np.zeros((0, 3), np.float32), np.zeros(0, bool)
+            mx = int(p.mask.lab.max())
+            if c["color_by"] == "none" or p.cells_df is None:
+                lut = np.zeros((mx + 1, 4), np.float32)
+                lut[1:, :3] = hex_rgb(c["outline_color"])
+                lut[1:, 3] = 1
+            else:
+                lut = lut_for(ids, rgb, ok, mx)
 
-    def dots(ax, bbox, view: View, geom=None):
-        df = p.cells_df
-        xc, yc = xy_columns(df, c.get("x_column"), c.get("y_column"))
-        x, y = df[xc].to_numpy(float), df[yc].to_numpy(float)
-        ins = (x >= bbox[0]) & (x < bbox[2]) & (y >= bbox[1]) & (y < bbox[3])
-        ids, rgb, ok = cell_colors(df, c)
-        sel = ins & ok
-        f = view.w / (bbox[2] - bbox[0])
-        u, v = view.point((x[sel] - bbox[0]) * f, (y[sel] - bbox[1]) * f)
-        ax.scatter(u, v, s=float(c["dot_size_pt"]) ** 2, c=rgb[sel], linewidths=0, alpha=float(c["alpha"]))
+        def cell_layer(base, bbox, shape, view: View, rect, geom=None):
+            lab = resize_labels(p.mask.crop(bbox), shape)
+            if geom is not None and s["region"]["blank_outside"]:
+                lab = np.where(polygon_mask(geom, bbox, shape), lab, 0)
+            vlab = view.array(lab)
+            px_per_pt = vlab.shape[1] / (rect[2] / PT_MM)
+            return draw_cells(base, vlab, lut, c, px_per_pt)
 
-    cells_on_main = bool(c) and c["panel"] == "overlay"
-    base_main = comp if (not c or c["show_image"] or not cells_on_main) else np.zeros_like(comp)
-    main_rgb = p.view.array(base_main)
-    if cells_on_main and c["style"] != "dots":
-        main_rgb = cell_layer(main_rgb, p.bbox, rshape, p.view, main, p.geom)
-    ax_main = panel(main, main_rgb, p.view, "main")
-    if cells_on_main and c["style"] == "dots":
-        dots(ax_main, p.bbox, p.view, p.geom)
-    sb_main = scalebar(main, p.view, s["scalebar"]["length_um"])
-    if arrows_on_main:
-        arrows(main, p.bbox, p.view)
+        def dots(ax, bbox, view: View, geom=None):
+            df = p.cells_df
+            xc, yc = xy_columns(df, c.get("x_column"), c.get("y_column"))
+            x, y = df[xc].to_numpy(float), df[yc].to_numpy(float)
+            ins = (x >= bbox[0]) & (x < bbox[2]) & (y >= bbox[1]) & (y < bbox[3])
+            ids, rgb, ok = cell_colors(df, c)
+            sel = ins & ok
+            f = view.w / (bbox[2] - bbox[0])
+            u, v = view.point((x[sel] - bbox[0]) * f, (y[sel] - bbox[1]) * f)
+            ax.scatter(u, v, s=float(c["dot_size_pt"]) ** 2, c=rgb[sel], linewidths=0, alpha=float(c["alpha"]))
 
-    if lay["cells"]:
-        base = p.view.array(comp) if c["show_image"] else np.zeros_like(p.view.array(comp))
-        if c["style"] != "dots":
-            base = cell_layer(base, p.bbox, rshape, p.view, lay["cells"], p.geom)
-        axc = panel(lay["cells"], base, p.view, "cells")
-        if c["style"] == "dots":
-            dots(axc, p.bbox, p.view, p.geom)
-        scalebar(lay["cells"], p.view, sb_main)
-        if arrows_on_main:
-            arrows(lay["cells"], p.bbox, p.view)
-
-    # region outline
-    if p.geom is not None and s["region"]["outline"]:
-        for ring in polygon_rings(p.geom):
-            u, v = p.view.point(ring[:, 0] - p.bbox[0], ring[:, 1] - p.bbox[1])
-            xs, ys = to_mm(main, p.view, np.asarray(u), np.asarray(v))
-            mm_line(xs, ys, s["region"]["outline_color"], float(s["region"]["outline_width_pt"]))
-
-    # inset
-    sb_inset = None
-    if p.inset_bbox:
-        ins = s["inset"]
-        ib = p.inset_bbox
-        rect = lay["inset"]
-        planes, ishape, _ = _read(p, ib, p.inset_view, rect[2], p.geom)
-        irgb = p.inset_view.array(composite(planes, chans) if chans else np.zeros((*ishape, 3), np.float32))
-        if cells_on_main and not c["show_image"]:
-            irgb = np.zeros_like(irgb)
+        cells_on_main = bool(c) and c["panel"] == "overlay"
+        base_main = comp if (not c or c["show_image"] or not cells_on_main) else np.zeros_like(comp)
+        main_rgb = p.view.array(base_main)
         if cells_on_main and c["style"] != "dots":
-            irgb = cell_layer(irgb, ib, ishape, p.inset_view, rect, p.geom)
-        axi = panel(rect, irgb, p.inset_view, "inset")
+            main_rgb = cell_layer(main_rgb, p.bbox, rshape, p.view, main, p.geom)
+        ax_main = panel(main, main_rgb, p.view, "main")
         if cells_on_main and c["style"] == "dots":
-            dots(axi, ib, p.inset_view, p.geom)
-        sb_inset = scalebar(rect, p.inset_view, ins["scalebar_um"])
-        if arr:
-            arrows(rect, ib, p.inset_view)
-        # box on the main panel
-        bx0, by0, bx1, by1 = p.view.rect(ib[0] - p.bbox[0], ib[1] - p.bbox[1], ib[2] - p.bbox[0], ib[3] - p.bbox[1])
-        X0, Y0 = to_mm(main, p.view, bx0, by0)
-        X1, Y1 = to_mm(main, p.view, bx1, by1)
-        lw = float(ins["box_width_pt"])
-        col = ins["box_color"]
-        mm_line([X0, X1, X1, X0, X0], [Y0, Y0, Y1, Y1, Y0], col, lw)
-        ix, iy, iw, ih = rect
-        mm_line([ix, ix + iw, ix + iw, ix, ix], [iy, iy, iy + ih, iy + ih, iy], col, lw)
-        if ins["connectors"] and ins["placement"] == "side":
-            mm_line([X1, ix], [Y0, iy], col, lw * 0.75)
-            mm_line([X1, ix], [Y1, iy + ih], col, lw * 0.75)
+            dots(ax_main, p.bbox, p.view, p.geom)
+        sb_main = scalebar(main, p.view, s["scalebar"]["length_um"])
+        if arrows_on_main:
+            arrows(main, p.bbox, p.view)
+
+        if lay["cells"]:
+            base = p.view.array(comp) if c["show_image"] else np.zeros_like(p.view.array(comp))
+            if c["style"] != "dots":
+                base = cell_layer(base, p.bbox, rshape, p.view, lay["cells"], p.geom)
+            axc = panel(lay["cells"], base, p.view, "cells")
+            if c["style"] == "dots":
+                dots(axc, p.bbox, p.view, p.geom)
+            scalebar(lay["cells"], p.view, sb_main)
+            if arrows_on_main:
+                arrows(lay["cells"], p.bbox, p.view)
+
+        # region outline
+        if p.geom is not None and s["region"]["outline"]:
+            for ring in polygon_rings(p.geom):
+                u, v = p.view.point(ring[:, 0] - p.bbox[0], ring[:, 1] - p.bbox[1])
+                xs, ys = to_mm(main, p.view, np.asarray(u), np.asarray(v))
+                mm_line(xs, ys, s["region"]["outline_color"], float(s["region"]["outline_width_pt"]))
+
+        # inset
+        sb_inset = None
+        if p.inset_bbox:
+            ins = s["inset"]
+            ib = p.inset_bbox
+            rect = lay["inset"]
+            planes, ishape, _ = _read(p, ib, p.inset_view, rect[2], p.geom)
+            irgb = p.inset_view.array(composite(planes, chans) if chans else np.zeros((*ishape, 3), np.float32))
+            if cells_on_main and not c["show_image"]:
+                irgb = np.zeros_like(irgb)
+            if cells_on_main and c["style"] != "dots":
+                irgb = cell_layer(irgb, ib, ishape, p.inset_view, rect, p.geom)
+            axi = panel(rect, irgb, p.inset_view, "inset")
+            if cells_on_main and c["style"] == "dots":
+                dots(axi, ib, p.inset_view, p.geom)
+            sb_inset = scalebar(rect, p.inset_view, ins["scalebar_um"])
+            if arr:
+                arrows(rect, ib, p.inset_view)
+            # box on the main panel
+            bx0, by0, bx1, by1 = p.view.rect(ib[0] - p.bbox[0], ib[1] - p.bbox[1], ib[2] - p.bbox[0], ib[3] - p.bbox[1])
+            X0, Y0 = to_mm(main, p.view, bx0, by0)
+            X1, Y1 = to_mm(main, p.view, bx1, by1)
+            lw = float(ins["box_width_pt"])
+            col = ins["box_color"]
+            mm_line([X0, X1, X1, X0, X0], [Y0, Y0, Y1, Y1, Y0], col, lw)
+            ix, iy, iw, ih = rect
+            mm_line([ix, ix + iw, ix + iw, ix, ix], [iy, iy, iy + ih, iy + ih, iy], col, lw)
+            if ins["connectors"] and ins["placement"] == "side":
+                mm_line([X1, ix], [Y0, iy], col, lw * 0.75)
+                mm_line([X1, ix], [Y1, iy + ih], col, lw * 0.75)
 
     # single-channel panels: the main view or the inset, merged channels then grey-only ones
     if lay["singles"]:
         if p.singles_inset:
-            s_bbox, s_view, s_len = p.inset_bbox, p.inset_view, sb_inset
+            s_bbox, s_view = p.inset_bbox, p.inset_view
+            s_len = sb_inset if show_main else s["inset"]["scalebar_um"]
             s_planes, _, _ = _read(p, s_bbox, s_view, lay["singles"][0][2], p.geom, [c for c, _ in p.singles])
-        else:
+        elif show_main:
             s_bbox, s_view, s_len = p.bbox, p.view, sb_main
             extra = [c for c, _ in p.singles[len(chans) if s["panels"]["singles_merged"] else 0:]]
             more, _, _ = _read(p, p.bbox, p.view, main[2], p.geom, extra) if extra else ([], None, None)
             s_planes = (main_planes if s["panels"]["singles_merged"] else []) + more
+        else:
+            s_bbox, s_view, s_len = p.bbox, p.view, s["scalebar"]["length_um"]
+            s_planes, _, _ = _read(p, p.bbox, p.view, lay["singles"][0][2], p.geom, [c for c, _ in p.singles])
         sb_where = s["scalebar"]["singles"]
+        if not show_main and sb_where is False:
+            sb_where = "first"   # without the main image, the panels carry the scale bar
         for i, rect in enumerate(lay["singles"]):
             ch, gray = p.singles[i]
             rgb = s_view.array(single(s_planes[i], ch, gray))
@@ -420,7 +430,9 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
                 m = 0.8 * fmm
                 mm_text(rect[0] + m, rect[1] + m, ch["label"], "#ffffff" if gray else ch["color"])
             if sb_where is True or (sb_where == "first" and i == 0):
-                scalebar(rect, s_view, s_len)
+                L = scalebar(rect, s_view, s_len)
+                if not show_main and i == 0:
+                    sb_main, sb_inset = (None, L) if p.singles_inset else (L, None)
             if arr and arr["singles"]:
                 arrows(rect, s_bbox, s_view)
 
@@ -515,13 +527,18 @@ def methods_text(p: Prepared, sb_main, sb_inset) -> str:
             f"{c['label']}{' (' + c['name'] + ')' if c['label'] != c['name'] else ''} {c['color']}, "
             f"{fmt(float(c['min']))}-{fmt(float(c['max']))}" + (f", gamma {float(c['gamma']):g}" if float(c['gamma']) != 1 else "")
             for c in s["channels"]) + ". Colours are mixed additively; the same display range is used in every panel.")
-    if s["scalebar"]["show"] and sb_main:
+    if not s["panels"]["main"]:
+        lines.append("Only single-channel panels are shown"
+                     + (" (of the inset)." if p.singles_inset else " (of the whole region)."))
+        if s["scalebar"]["show"] and (sb_main or sb_inset):
+            lines.append(f"Scale bar on the single-channel panels: {um_text(sb_main or sb_inset)}.")
+    elif s["scalebar"]["show"] and sb_main:
         lines.append(f"Scale bar: {um_text(sb_main)}" + (f"; inset: {um_text(sb_inset)}" if sb_inset else "") + ".")
     if p.inset_bbox:
         a, b, c_, d = p.inset_bbox
         lines.append(f"Inset: {(c_ - a) * px:.0f} x {(d - b) * px:.0f} µm (pixels x {a}-{c_}, y {b}-{d}), "
                      f"{(x1 - x0) / (c_ - a):.1f}x enlarged relative to the full region.")
-    c = s["cells"]
+    c = s["cells"] if s["panels"]["main"] else None
     if c:
         if c["color_by"] == "none":
             what = "cell outlines"
