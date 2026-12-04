@@ -75,7 +75,7 @@ def test_bold_channel_names_and_bar_without_length(data):
     names = re.findall(r'<text[^>]*style="([^"]*)"[^>]*>(DAPI|CD3)</text>', svg)
     assert len(names) == 4 and all("bold" in st or "700" in st for st, _ in names)
     assert "50 µm" not in svg
-    assert "Scale bar: 50 µm" in (data["dir"] / "b_legend.txt").read_text()
+    assert "Scale bar: 50 µm" in (data["dir"] / "suppl" / "b_legend.txt").read_text()
 
 
 def test_render_all_formats_and_reproducible(data):
@@ -83,18 +83,32 @@ def test_render_all_formats_and_reproducible(data):
                      output={"basename": "fig", "width_mm": 120, "dpi": 200, "formats": ["pdf", "svg", "png", "tiff"]})
     save_spec(spec, "fig.json")
     files = render(load_spec("fig.json"), spec_path="fig.json")
-    names = {f.name for f in files}
-    assert {"fig.pdf", "fig.svg", "fig.png", "fig.tiff", "fig_legend.txt", "fig.spec.json"} <= names
-    png = Image.open("fig.png")
+    # by default: the figure files in figures/ beside the spec, the legend text and the spec used in figures/suppl/
+    figs, sup = data["dir"] / "figures", data["dir"] / "figures" / "suppl"
+    assert sorted(files) == sorted([figs / f"fig.{f}" for f in ("pdf", "svg", "png", "tiff")]
+                                   + [sup / "fig_legend.txt", sup / "fig.spec.json"])
+    assert sorted(p.name for p in figs.iterdir()) == ["fig.pdf", "fig.png", "fig.svg", "fig.tiff", "suppl"]
+    png = Image.open(figs / "fig.png")
     assert abs(png.size[0] - round(120 / 25.4 * 200)) <= 1
     assert "quattropak" in png.info.get("Software", "")
-    svg = (data["dir"] / "fig.svg").read_text()
+    svg = (figs / "fig.svg").read_text()
     assert "DAPI" in svg  # text stays text
-    txt = (data["dir"] / "fig_legend.txt").read_text()
+    txt = (sup / "fig_legend.txt").read_text()
     assert "Scale bar" in txt and "Inset" in txt and "gamma 0.8" in txt
     first = np.asarray(png)
-    render(load_spec("fig.spec.json"), out_base="again", formats=["png"])
+    render(load_spec(sup / "fig.spec.json"), out_base="again", formats=["png"])
     assert np.array_equal(first, np.asarray(Image.open("again.png")))
+    assert (data["dir"] / "suppl" / "again_legend.txt").exists()   # an explicit path: suppl/ beside it
+    # the spec a render wrote renders into the same figures folder, not into figures/suppl/figures/
+    again = render(load_spec(sup / "fig.spec.json"), spec_path=sup / "fig.spec.json", formats=["png"])
+    assert figs / "fig.png" in again and not (sup / "figures").exists()
+    assert np.array_equal(first, np.asarray(Image.open(figs / "fig.png")))
+
+
+def test_default_format_is_pdf(data):
+    s = normalize(base_spec(output={"basename": "d"}))
+    assert s["output"]["formats"] == ["pdf"]
+    assert [f.name for f in render(s, out_base="d")] == ["d.pdf", "d_legend.txt", "d.spec.json"]
 
 
 def test_render_main_panel_pixels(data):
@@ -115,7 +129,7 @@ def test_polygon_region_rotation_and_outline(data):
     files = render(spec, out_base="poly")
     im = Image.open("poly.png")
     assert im.size[1] > 50
-    assert "rotated 90" in (data["dir"] / "poly_legend.txt").read_text()
+    assert "rotated 90" in (data["dir"] / "suppl" / "poly_legend.txt").read_text()
 
 
 def test_polygon_mask_convention():
@@ -158,7 +172,7 @@ def test_render_cells(data, cells):
     c = {"mask": {"path": "labels.tif"}, "tables": ["cells.csv"], **cells}
     spec = base_spec(cells=c, inset={"bbox_px": [100, 100, 180, 160], "placement": "bottom-left"})
     render(spec, out_base="cells")
-    txt = (data["dir"] / "cells_legend.txt").read_text()
+    txt = (data["dir"] / "suppl" / "cells_legend.txt").read_text()
     assert "Cells:" in txt
 
 
@@ -199,7 +213,7 @@ def test_cli(data, capsys):
 
     save_spec(base_spec(), "fig.json")
     main(["render", "fig.json", "-o", "out/f.tif", "--dpi", "100", "--panels"])
-    assert (data["dir"] / "out" / "f.tiff").exists() and (data["dir"] / "out" / "f_panels" / "main.png").exists()
+    assert (data["dir"] / "out" / "f.tiff").exists() and (data["dir"] / "out" / "suppl" / "f_panels" / "main.png").exists()
     main(["compose", "fig.json", "-o", "again.html", "--preview-px", "100"])
     assert (data["dir"] / "again.html").exists()
     main(["inspect", "img.ome.tif", "--geojson", "regions.geojson"])

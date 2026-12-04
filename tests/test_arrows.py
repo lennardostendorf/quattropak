@@ -83,7 +83,7 @@ def test_arrows_on_inset_and_every_single(data, rotate, flip):
     assert np.array_equal(w[sl], wo[sl])
     # the legend lists both groups
     assert [e["text"] for e in lay["arrow_legend"]] and len(lay["arrow_legend"]) == 2
-    txt = open("with_legend.txt").read()
+    txt = open("suppl/with_legend.txt").read()
     assert "Arrows mark 2 positions" in txt and "Ki67 0-50000" in txt
 
 
@@ -126,7 +126,7 @@ def test_single_panels_only(data):
     render(spec, out_base="f")
     im = np.asarray(Image.open("f.png").convert("RGB")).astype(int)
     assert abs(im.shape[0] - _px(lay["H"], 300)) <= 1
-    txt = open("f_legend.txt").read()
+    txt = open("suppl/f_legend.txt").read()
     assert "Only single-channel panels are shown (of the inset)" in txt and "Scale bar on the single-channel panels" in txt
     # the scale bar (white) sits in the bottom-right corner of the first panel only
     def corner(rect):

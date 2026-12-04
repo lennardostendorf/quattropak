@@ -40,7 +40,7 @@ DEFAULTS = {
                        "panel": "overlay", "legend": True, "id_column": None, "x_column": None, "y_column": None,
                        "sample": None, "mask": None, "tables": []},
     "style": {"background": "white", "side_fill": "black", "font": "Arial", "font_size_pt": 7.0, "gap_mm": 1.0},
-    "output": {"basename": "figure", "width_mm": 180.0, "dpi": 600, "formats": ["pdf", "png"]},
+    "output": {"basename": "figure", "width_mm": 180.0, "dpi": 600, "formats": ["pdf"]},
 }
 
 SINGLES = ("none", "right", "below")
@@ -195,6 +195,27 @@ def save_spec(spec: dict, path) -> Path:
     out["quattropak"] = __version__
     p.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return p
+
+
+FIGURES_DIR = "figures"   # rendered figures, by default in this folder next to the spec
+SUPPL_DIR = "suppl"       # their supplementary files (legend text, the spec used, panels), in this folder beside them
+
+
+def figure_base(basename: str, spec_path=None) -> Path:
+    """Default output path (without extension): <spec folder>/figures/<basename>. A spec that already lies in
+    a figures folder, or in its suppl folder (as the spec a render writes), renders into that figures folder."""
+    d = Path(spec_path).resolve().parent if spec_path else Path.cwd()
+    if d.name == SUPPL_DIR and d.parent.name == FIGURES_DIR:
+        d = d.parent
+    elif d.name != FIGURES_DIR:
+        d = d / FIGURES_DIR
+    return d / basename
+
+
+def suppl_path(out_base, suffix: str) -> Path:
+    """A supplementary file of the figure at out_base: in the suppl folder beside its image files."""
+    out_base = Path(out_base)
+    return out_base.parent / SUPPL_DIR / (out_base.name + suffix)
 
 
 def resolve_path(rel: str, spec_path=None, root=None) -> Path:

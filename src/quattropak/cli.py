@@ -4,7 +4,7 @@
     quattropak compose image.ome.tif [--region r.geojson] [--inset i.geojson] [--mask m.tif] [--cells t.csv] -o figure.html
     quattropak compose figure.json                      # re-open a saved spec
     quattropak compose --vollmilch vollmilch_out --sample S
-    quattropak render figure.json [-o figures/fig2] [--format pdf,png]
+    quattropak render figure.json [-o figures/fig2] [--format pdf,png]   # -> figures/, figures/suppl/
     quattropak assemble fig2a.pdf fig2b.png fig2c.pdf [--width-mm 180]   # arrange finished panels
     quattropak render figure_layout.json                                  # the whole figure
 """
@@ -136,7 +136,7 @@ def cmd_assemble(a):
 
 def cmd_render(a):
     from .render import render
-    from .spec import load_spec
+    from .spec import figure_base, load_spec, suppl_path
 
     if _is_assembly(a.spec):
         return _render_assembly(a)
@@ -152,8 +152,8 @@ def cmd_render(a):
         if o.suffix.lower() in (".pdf", ".svg", ".png", ".tif", ".tiff"):
             fmts = fmts or [_fmt(o.suffix)]
             out = str(o.with_suffix(""))
-    panels = (Path(out or Path(a.spec).with_suffix("")).parent / (Path(out or spec["output"]["basename"]).name + "_panels")) \
-        if a.panels else None
+    out = Path(out) if out else figure_base(spec["output"]["basename"], a.spec)
+    panels = suppl_path(out, "_panels") if a.panels else None
     files = render(spec, out_base=out, spec_path=a.spec, root=a.root, formats=fmts, panels_dir=panels)
     for f in files:
         print(f)
@@ -218,11 +218,12 @@ def main(argv=None):
 
     p = sub.add_parser("render", help="render a figure spec or an assembly layout to PDF / SVG / PNG / TIFF")
     p.add_argument("spec")
-    p.add_argument("-o", "--output", help="output path without extension (default: <basename> next to the spec)")
-    p.add_argument("--format", help="comma-separated: pdf,svg,png,tiff (default: from the spec)")
+    p.add_argument("-o", "--output", help="output path without extension (default: figures/<basename> next to the spec); "
+                                          "the legend text and the spec used go into suppl/ beside the figure")
+    p.add_argument("--format", help="comma-separated: pdf,svg,png,tiff (default: from the spec, pdf when not set)")
     p.add_argument("--dpi", type=int)
     p.add_argument("--width-mm", type=float)
-    p.add_argument("--panels", action="store_true", help="also save every panel as a PNG at its rendered resolution")
+    p.add_argument("--panels", action="store_true", help="also save every panel as a PNG at its rendered resolution (in suppl/)")
     p.add_argument("--root", help="folder to find relative paths of the spec in")
     p.set_defaults(func=cmd_render)
 

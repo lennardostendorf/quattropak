@@ -41,7 +41,7 @@ quattropak compose data/slide.ome.tif \
     --channels DAPI,CD3,CD20,CD68 -o fig2_composer.html
 # open fig2_composer.html, set everything up, click "Save figure.json"
 
-quattropak render figure.json -o figures/fig2            # -> figures/fig2.pdf, .png, ...
+quattropak render figure.json                            # -> figures/<file name>.pdf, notes in figures/suppl/
 quattropak compose figure.json                           # open a saved spec again
 ```
 
@@ -79,7 +79,7 @@ Run the commands from your project folder: image paths are written into the spec
   - drawn as filled cells (optionally outlined), outlines or dots (dots need only x/y columns, no mask),
   - on the main image (over the composite or on black) or as a separate panel beside it.
 
-Each `render` also writes `<name>_legend.txt` (pixel size, region, channels with colours and display ranges, scale bar lengths, inset size and magnification: the facts a figure legend or methods section needs) and `<name>.spec.json`, the complete spec that was used. PNG and PDF also carry the spec in their metadata.
+Each `render` also writes, into `suppl/` beside the figure, `<name>_legend.txt` (pixel size, region, channels with colours and display ranges, scale bar lengths, inset size and magnification: the facts a figure legend or methods section needs) and `<name>.spec.json`, the complete spec that was used. PNG and PDF also carry the spec in their metadata.
 
 ## Cell masks and tables
 
@@ -90,11 +90,25 @@ Each `render` also writes `<name>_legend.txt` (pixel size, region, channels with
 ## Output
 
 ```bash
-quattropak render figure.json                            # formats from the spec, next to the spec
-quattropak render figure.json -o figures/fig2.pdf        # one format, from the extension
+quattropak render figure.json                            # formats from the spec, into figures/ next to the spec
+quattropak render figure.json -o out/fig2.png            # one format, from the extension; notes in out/suppl/
 quattropak render figure.json --format pdf,svg,png,tiff --dpi 600 --width-mm 180
 quattropak render figure.json --panels                   # also every panel as a PNG, e.g. to rearrange in Illustrator
 ```
+
+```
+project/
+├── figure.json
+└── figures/
+    ├── fig2.pdf                 only the figure files: pdf (the default), svg, png, tiff as chosen
+    └── suppl/
+        ├── fig2_legend.txt      methods text
+        ├── fig2.spec.json       the spec that was used
+        └── fig2_panels/         every panel as a PNG (with --panels)
+```
+
+- Formats: PDF only, unless the spec (the composer's *formats* boxes) or `--format` asks for more.
+- A spec that already lies in `figures/` or `figures/suppl/`, such as a `.spec.json` written by a render, renders into that same `figures/` folder.
 
 - Width in mm (85 / 120 / 180 are common journal column widths); the height follows from the layout.
 - Images are read at the resolution the output needs (dpi × printed size), from a pyramid level when the file has one. A large region is therefore not loaded at full resolution. The resolution is never more than the image has.
@@ -105,7 +119,7 @@ quattropak render figure.json --panels                   # also every panel as a
 ```bash
 quattropak assemble figures/fig2a.pdf figures/fig2b.pdf plots/fig2c.pdf plots/fig2d.png -o fig2_assembly.html
 # open fig2_assembly.html, arrange the panels, set the file name to fig2, click "Save layout.json"
-quattropak render fig2_layout.json                       # -> fig2.pdf, fig2.png next to the layout
+quattropak render fig2_layout.json                       # -> figures/fig2.pdf next to the layout, notes in figures/suppl/
 quattropak assemble fig2_layout.json                     # open a saved layout again
 ```
 
@@ -113,7 +127,7 @@ quattropak assemble fig2_layout.json                     # open a saved layout a
 - At the start the panels are placed in rows, in that order, each row filling the page width with even gaps (`--width-mm`, default 180; `--gap-mm`, default 3). Rows aim at the row height under *Spacing* (default 60 mm); *Auto layout* arranges them again after a change, e.g. of the page width.
 - Drag a panel to move it and the square at its corner to resize it; the proportions stay fixed. A moved panel snaps to the page edges and centre and to the other panels: aligned edges and centres, exactly one gap apart, the same height or width. A resized panel also snaps to its own size (100 %). Hold Alt to place freely; arrow keys nudge the selected panel. Dashed lines show what it snapped to.
 - The panel list shows each panel's printed size, its scale and, for pixel images, the resulting resolution (orange below 300 ppi). The letters can be edited, set by position (top left to bottom right) or in list order, styled `A`, `a`, `A.`, `(a)` …, in any font, size and colour. By default each letter sits above its panel and hangs a little to the left of the panel's edge (0.6 em), as most journals set them; *Auto layout* and snapping keep that much room at the left page edge. They can also go flush above the panel or onto it, and an x/y offset moves them further.
-- Output: PDF panels stay vectors in the PDF, with their text, so a plot from R or matplotlib stays sharp and editable. In PNG, TIFF and SVG output they are drawn at the output resolution. Pixel images are placed with their own pixels (reduced to the output resolution when they have more). Each render also writes `<name>_legend.txt` with every panel's size and resolution, and the methods text of panels made by `quattropak render`.
+- Output: PDF panels stay vectors in the PDF, with their text, so a plot from R or matplotlib stays sharp and editable. In PNG, TIFF and SVG output they are drawn at the output resolution. Pixel images are placed with their own pixels (reduced to the output resolution when they have more). Each render also writes `suppl/<name>_legend.txt` with every panel's size and resolution, and the methods text of panels made by `quattropak render` (found in the `suppl/` folder beside each panel).
 - The layout is a small JSON file (`kind: "assembly"`): page size, gap, letter style, and for every panel its file and its position and width in mm. A panel that was changed and re-rendered keeps its place, as long as its proportions do not change.
 
 ## The figure spec

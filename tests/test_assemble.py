@@ -2,6 +2,7 @@
 import json
 import re
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -72,6 +73,8 @@ def _layout(panels):
 def test_render_keeps_pdf_vectors(panels):
     from pypdf import PdfReader
 
+    Path("suppl").mkdir()   # c_square.tif as if rendered by quattropak: its methods text in suppl/ beside it
+    Path("suppl/c_square_legend.txt").write_text("Figure rendered with quattropak (square).\n")
     files = render_assembly(_layout(panels), out_base="fig", formats=["pdf", "png"])
     assert {f.name for f in files} == {"fig.pdf", "fig.png", "fig_legend.txt", "fig.spec.json"}
     page = PdfReader("fig.pdf").pages[0]
@@ -86,8 +89,9 @@ def test_render_keeps_pdf_vectors(panels):
     px = np.asarray(im.convert("RGB"))
     y, x = int((4 + 20) / 25.4 * 600), int((136 + 20) / 25.4 * 600)
     assert tuple(px[y, x]) == (200, 30, 90)                 # the square panel where it belongs
-    leg = open("fig_legend.txt").read()
+    leg = open("suppl/fig_legend.txt").read()
     assert "b_plot.pdf" in leg and "vector (PDF)" in leg and "c_square.tif" in leg
+    assert "   Figure rendered with quattropak (square)." in leg
 
 
 def test_cli(panels):

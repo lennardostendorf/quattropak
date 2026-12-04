@@ -21,7 +21,7 @@ from .cells import (Mask, categories, cell_colors, cmap_lut, default_palette, dr
 from .geometry import View, polygon_mask, polygon_rings
 from .image import open_image
 from .layout import PT_MM, arrow_points, fmt, layout, nice_length, scalebar_geom, um_text
-from .spec import arrow_legend, normalize, resolve_path, singles_list
+from .spec import arrow_legend, figure_base, normalize, resolve_path, singles_list, suppl_path
 
 log = logging.getLogger("quattropak")
 
@@ -471,10 +471,9 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
 
     # save
     fmts = formats or s["output"]["formats"]
-    if out_base is None:
-        out_base = (Path(spec_path).resolve().parent if spec_path else Path.cwd()) / s["output"]["basename"]
-    out_base = Path(out_base)
+    out_base = Path(out_base) if out_base is not None else figure_base(s["output"]["basename"], spec_path)
     out_base.parent.mkdir(parents=True, exist_ok=True)
+    suppl_path(out_base, "").parent.mkdir(exist_ok=True)
     desc = json.dumps(s, ensure_ascii=False)
     written = []
     for f in fmts:
@@ -494,10 +493,10 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
 
     # methods text and the spec that was used
     txt = methods_text(p, sb_main, sb_inset)
-    tp = out_base.with_name(out_base.name + "_legend.txt")
+    tp = suppl_path(out_base, "_legend.txt")
     tp.write_text(txt, encoding="utf-8")
     written.append(tp)
-    used = out_base.with_name(out_base.name + ".spec.json")
+    used = suppl_path(out_base, ".spec.json")
     if spec_path is None or used.resolve() != Path(spec_path).resolve():
         rec = dict(s)
         rec["quattropak"] = __version__

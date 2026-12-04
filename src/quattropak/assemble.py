@@ -26,7 +26,7 @@ import numpy as np
 
 from . import __version__
 from .layout import PT_MM
-from .spec import resolve_path, store_path
+from .spec import SUPPL_DIR, figure_base, resolve_path, store_path, suppl_path
 
 log = logging.getLogger("quattropak")
 
@@ -40,7 +40,7 @@ DEFAULTS = {
     "row_height_mm": 60.0,
     "labels": {"show": True, "style": "A", "font": "Arial", "size_pt": 10.0, "bold": True, "color": "#000000",
                "position": "corner", "offset_mm": [0.0, 0.0]},
-    "output": {"basename": "figure", "dpi": 600, "formats": ["pdf", "png"]},
+    "output": {"basename": "figure", "dpi": 600, "formats": ["pdf"]},
 }
 LABEL_STYLES = ("A", "a", "A.", "a.", "(A)", "(a)")
 LABEL_LINE = 1.15  # label box height in em
@@ -320,10 +320,9 @@ def render_assembly(spec: dict, out_base=None, spec_path=None, root=None, format
             log.warning("%s extends beyond the page", src.path.name)
     dpi = float(s["output"]["dpi"])
     fmts = formats or s["output"]["formats"]
-    if out_base is None:
-        out_base = (Path(spec_path).resolve().parent if spec_path else Path.cwd()) / s["output"]["basename"]
-    out_base = Path(out_base)
+    out_base = Path(out_base) if out_base is not None else figure_base(s["output"]["basename"], spec_path)
     out_base.parent.mkdir(parents=True, exist_ok=True)
+    suppl_path(out_base, "").parent.mkdir(exist_ok=True)
     desc = json.dumps(s, ensure_ascii=False)
     written = []
     for f in fmts:
@@ -342,10 +341,10 @@ def render_assembly(spec: dict, out_base=None, spec_path=None, root=None, format
             fig.savefig(path, format=f, **kw)
             plt.close(fig)
         written.append(path)
-    tp = out_base.with_name(out_base.name + "_legend.txt")
+    tp = suppl_path(out_base, "_legend.txt")
     tp.write_text(legend_text(s, srcs, rects, W, H), encoding="utf-8")
     written.append(tp)
-    used = out_base.with_name(out_base.name + ".spec.json")
+    used = suppl_path(out_base, ".spec.json")
     if spec_path is None or used.resolve() != Path(spec_path).resolve():
         rec = dict(s)
         rec["quattropak"] = __version__
@@ -400,9 +399,11 @@ def legend_text(s, srcs, rects, W, H) -> str:
         else:
             extra = ", vector (PDF)"
         lines.append(f"{p.get('label') or '-'}: {src.path.name}, {w:.1f} x {h:.1f} mm, {pct:.0f} % of its own size{extra}.")
-        leg = src.path.with_name(src.path.stem + "_legend.txt")
-        if leg.exists():  # a panel rendered by quattropak: its methods text
-            lines.append("   " + leg.read_text(encoding="utf-8").strip().replace("\n", "\n   "))
+        # a panel rendered by quattropak: its methods text, in suppl/ beside it (or next to it, before 0.6)
+        for leg in (src.path.parent / SUPPL_DIR / (src.path.stem + "_legend.txt"), src.path.with_name(src.path.stem + "_legend.txt")):
+            if leg.exists():
+                lines.append("   " + leg.read_text(encoding="utf-8").strip().replace("\n", "\n   "))
+                break
     return "\n".join(lines) + "\n"
 
 
