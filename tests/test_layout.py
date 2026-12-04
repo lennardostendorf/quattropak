@@ -55,7 +55,14 @@ CASES += [
     (spec(panels={"main": False}, style={"gap_mm": 0.5}),
      {"aspect": 1.1, "labels": ["x", "y"], "singles": 2, "arrow_legend": ["a"],
       "legend": {"kind": "cluster", "title": "p", "entries": ["T"]}}),
+    (spec(labels={"position": "right", "bold": True}), {"aspect": 0.8, "labels": ["DAPI", "CD3 T cells"], "singles": 0}),
 ]
+
+
+def test_bold_names_widen_the_name_column():
+    info = {"aspect": 0.8, "labels": ["DAPI", "CD3 T cells"], "singles": 0}
+    plain, bold = layout(spec(), info), layout(spec(labels={"bold": True}), info)
+    assert bold["side"][2] > plain["side"][2]
 ARROWS = [[(3.0, 4.0), 135, 2.1, "head"], [(0.0, 0.0), 0, 5.0, "arrow"], [(10.5, 2.25), 287, 1.7, "head"]]
 
 

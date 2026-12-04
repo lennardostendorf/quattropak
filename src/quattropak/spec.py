@@ -23,7 +23,7 @@ DEFAULTS = {
     "view": {"rotate": 0, "flip": False},
     "panels": {"main": True, "singles": "none", "singles_columns": 0, "singles_color": "channel", "singles_names": True,
                "singles_view": "main", "singles_merged": True},
-    "labels": {"position": "right"},
+    "labels": {"position": "right", "bold": False},
     "scalebar": {"show": True, "length_um": 0, "position": "bottom-right", "color": "#ffffff", "thickness_pt": 2.0,
                  "text": True, "singles": False},
     "inset": None,
@@ -131,6 +131,8 @@ def normalize(spec: dict) -> dict:
         raise ValueError(f"panels.singles must be one of {SINGLES}")
     if s["labels"]["position"] not in LABELS:
         raise ValueError(f"labels.position must be one of {LABELS}")
+    if not isinstance(s["labels"]["bold"], bool):
+        raise ValueError("labels.bold must be true or false")
     if s["scalebar"]["position"] not in CORNERS:
         raise ValueError(f"scalebar.position must be one of {CORNERS}")
     if s["style"]["background"] not in ("black", "white"):

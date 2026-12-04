@@ -19,6 +19,7 @@ import math
 PT_MM = 25.4 / 72.0
 CHAR_W = 0.58   # average glyph width in em; the same estimate is used in the browser
 LINE = 1.3      # line height in em
+BOLD_W = 1.08   # bold text is about this much wider
 
 
 def text_w(s: str, font_mm: float) -> float:
@@ -90,7 +91,8 @@ def layout(spec: dict, info: dict) -> dict:
 
     # side column width
     side_lines = labels if labels_pos in ("left", "right") else []
-    cw = max([text_w(t, fmm) for t in side_lines] + [0.0])
+    bw = BOLD_W if spec["labels"].get("bold") else 1.0
+    cw = max([bw * text_w(t, fmm) for t in side_lines] + [0.0])
     sw_ = 0.8 * fmm  # legend swatch
     if legend:
         cw = max(cw, text_w(legend.get("title", ""), fmm))

@@ -118,7 +118,8 @@ body:not(.basic) .basiconly{display:none}
       <div class="row"><span class="lbl">columns</span><input type="number" data-k="panels.singles_columns" min="0" step="1" title="0 = automatic"> <span class="small">0 = auto</span></div>
       <div class="row"><span class="lbl">names</span><label><input type="checkbox" data-k="panels.singles_names">on each panel</label></div>
       <div class="row adv"><span class="lbl">colour</span><select data-k="panels.singles_color"><option value="channel">channel colour</option><option value="gray">grey</option></select></div>
-      <div class="row"><span class="lbl">channel names</span><select data-k="labels.position"><option value="right">right side</option><option value="left">left side</option><option value="overlay">on the image</option><option value="none">none</option></select></div>
+      <div class="row"><span class="lbl">channel names</span><select data-k="labels.position"><option value="right">right side</option><option value="left">left side</option><option value="overlay">on the image</option><option value="none">none</option></select>
+        <label title="channel names in bold, beside the image and on the single panels"><input type="checkbox" data-k="labels.bold">bold</label></div>
       <div class="row adv"><span class="lbl">name column</span><select data-k="style.side_fill"><option value="black">black</option><option value="white">white</option><option value="none">page colour</option></select></div>
       <div class="row adv"><span class="lbl">page / gaps</span><select data-k="style.background"><option value="white">white</option><option value="black">black</option></select>
         <input type="number" data-k="style.gap_mm" min="0" step="0.25" title="gap between panels, mm" style="width:58px"><span class="small">mm</span></div>
@@ -126,9 +127,9 @@ body:not(.basic) .basiconly{display:none}
     </details>
     <details open><summary>Scale bar</summary>
       <div class="row"><label><input type="checkbox" data-k="scalebar.show">show</label><input type="number" data-k="scalebar.length_um" min="0" step="10" style="width:66px"><span class="small">µm (0 = auto)</span></div>
+      <div class="row"><label title="off: the bar only; its length is given below the preview and in the legend file"><input type="checkbox" data-k="scalebar.text">length written on the bar</label></div>
       <div class="row"><span class="lbl">position</span><select data-k="scalebar.position"><option>bottom-right</option><option>bottom-left</option><option>top-right</option><option>top-left</option></select><input type="color" data-k="scalebar.color"></div>
-      <div class="row adv"><span class="lbl">thickness</span><input type="number" data-k="scalebar.thickness_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span>
-        <label><input type="checkbox" data-k="scalebar.text">length</label></div>
+      <div class="row adv"><span class="lbl">thickness</span><input type="number" data-k="scalebar.thickness_pt" min="0.25" step="0.25" style="width:58px"><span class="small">pt</span></div>
       <div class="row adv"><span class="lbl">on singles</span><select data-k="scalebar.singles" data-json="1"><option value="false">none</option><option value="&quot;first&quot;">first panel only</option><option value="true">every panel</option></select></div>
     </details>
     <details open><summary>Inset</summary>
@@ -188,7 +189,7 @@ body:not(.basic) .basiconly{display:none}
 <script>
 "use strict";
 const M = /*__MANIFEST__*/null;
-const PT_MM = 25.4 / 72, CHAR_W = 0.58, LINE = 1.3;
+const PT_MM = 25.4 / 72, CHAR_W = 0.58, LINE = 1.3, BOLD_W = 1.08;
 const PALETTE = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#bcbd22", "#17becf",
   "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#dbdb8d", "#9edae5",
   "#7f7f7f", "#393b79", "#637939", "#8c6d31", "#843c39", "#7b4173"];
@@ -265,6 +266,12 @@ function umText(v) {
   if (v >= 1000 && v % 1000 === 0) return (v / 1000) + " mm";
   return (Number.isInteger(v) ? String(v) : String(+v.toPrecision(6))) + " µm";
 }
+// the scale bar lengths for the information line, worded as in the legend file of the render
+function scalebarInfo(main, inset, singles) {
+  if (main) return ` Scale bar: <b>${umText(main)}</b>` + (inset ? `; inset: <b>${umText(inset)}</b>` : "") + ".";
+  if (singles) return ` Scale bar on the single-channel panels: <b>${umText(singles)}</b>.`;
+  return "";
+}
 function singlesGrid(n, where, cols) {
   if (n <= 0) return [0, 0];
   let c;
@@ -281,7 +288,8 @@ function layout(s, info) {
   const sw = s.panels.singles, nS = sw !== "none" ? (info.singles || 0) : 0;
   const aS = info.singles_aspect || a, arrows = info.arrow_legend || [], ga = 0.9 * fmm;
   const sideLines = (labelsPos === "left" || labelsPos === "right") ? labels : [];
-  let cw = Math.max(0, ...sideLines.map(t => textW(t, fmm)));
+  const bw = s.labels.bold ? BOLD_W : 1;
+  let cw = Math.max(0, ...sideLines.map(t => bw * textW(t, fmm)));
   const sw_ = 0.8 * fmm;
   if (legend) {
     cw = Math.max(cw, textW(legend.title || "", fmm));
@@ -666,7 +674,8 @@ async function drawAll() {
   ctx.fillStyle = bg; ctx.fillRect(0, 0, lay.W, lay.H);
   const fmm = lay.font_mm;
   const font = `${fmm}px "${st.font}", Arial, Helvetica, sans-serif`;
-  const text = (x, y, t, col, align = "left", base = "top") => { ctx.font = font; ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(t, x, y); };
+  const text = (x, y, t, col, align = "left", base = "top", bold = false) => { ctx.font = (bold ? "bold " : "") + font; ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(t, x, y); };
+  const nameBold = !!s.labels.bold;   // channel names
   const line = (xs, ys, col, lwPt) => { ctx.strokeStyle = col; ctx.lineWidth = lwPt * PT_MM; ctx.lineJoin = "miter"; ctx.lineCap = "butt"; ctx.beginPath(); xs.forEach((x, i) => i ? ctx.lineTo(x, ys[i]) : ctx.moveTo(x, ys[i])); ctx.stroke(); };
   const image = (rect, cv) => { const [x, y, w, h] = rect; ctx.imageSmoothingEnabled = cv.width > w * k * dpr; ctx.imageSmoothingQuality = "high"; ctx.drawImage(cv, x, y, w, h); };
   const toMM = (rect, v, u, vv) => [rect[0] + u / v.vw * rect[2], rect[1] + vv / v.vh * rect[3]];
@@ -791,14 +800,15 @@ async function drawAll() {
   // singles: merged channels, then grey-only ones; of the main view or of the inset
   const sbWhere = !showMain && s.scalebar.singles === false ? "first" : s.scalebar.singles;   // the panels carry the scale bar
   const sbLen = sIn ? (showMain ? sbInset : s.inset.scalebar_um) : (showMain ? sbMain : s.scalebar.length_um);
+  let sbSingles = null;
   lay.singles.forEach((rect, i) => {
     const [ch, gray] = sl[i];
     let v;
     if (sIn) v = viewArray(singleRGB(inPlanes([ch])[0], ch, iw * ih, ipm, gray), iw, ih, 3, s.view.rotate, s.view.flip);
     else v = viewArray(singleRGB(cache["ch:" + chIndex(ch.name)], ch, n, pm, gray), PW, PH, 3, s.view.rotate, s.view.flip);
     image(rect, toCanvas(v.a, v.w, v.h));
-    if (s.panels.singles_names) text(rect[0] + 0.8 * fmm, rect[1] + 0.8 * fmm, ch.label, gray ? "#ffffff" : ch.color);
-    if (sbWhere === true || (sbWhere === "first" && i === 0)) scalebar(rect, sv, sbLen);
+    if (s.panels.singles_names) text(rect[0] + 0.8 * fmm, rect[1] + 0.8 * fmm, ch.label, gray ? "#ffffff" : ch.color, "left", "top", nameBold);
+    if (sbWhere === true || (sbWhere === "first" && i === 0)) { const L = scalebar(rect, sv, sbLen); if (i === 0) sbSingles = L; }
     if (A && A.singles) arrows(rect, sIn ? ib : M.bbox, sv);
     hits.unshift({ rect, bbox: sIn ? ib : M.bbox, view: sv });
   });
@@ -806,7 +816,7 @@ async function drawAll() {
   if (lay.side && st.side_fill !== "none") {
     ctx.fillStyle = sideBg; ctx.fillRect(...lay.side);
   }
-  lay.labels.forEach(([x, y], i) => text(x, y, chans[i].label, chans[i].color));
+  lay.labels.forEach(([x, y], i) => text(x, y, chans[i].label, chans[i].color, "left", "top", nameBold));
   if (lay.legend && legend) {
     const lg = lay.legend;
     text(lg.title[0], lg.title[1], legend.title, fg);
@@ -840,6 +850,7 @@ async function drawAll() {
     + (!lay.main ? "" : `Main image: ${(RW * PX).toFixed(0)} × ${(RH * PX).toFixed(0)} µm, image pixels at ${Math.round(mainDpi)} per inch`
     + (mainDpi > dpi ? ` (reduced to ${dpi} dpi)` : " (native pixels)") + ".");
   if (s.inset && lay.main) si += ` Inset: ${(RW / (ib[2] - ib[0])).toFixed(1)}× enlarged relative to the main image.`;
+  si += scalebarInfo(lay.main ? sbMain : null, lay.main ? sbInset : null, sbSingles);
   $("sizeinfo").innerHTML = si;
   const lum = h => { const [r, g, b] = hexRgb(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   if (sideBg === "#ffffff" && s.labels.position !== "overlay" && s.labels.position !== "none") {

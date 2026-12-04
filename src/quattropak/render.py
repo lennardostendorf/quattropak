@@ -234,8 +234,10 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
     def mm_rect(x, y, w, h, **kw):
         fig.add_artist(Rectangle((fx(x), fy(y + h)), w / W, h / H, transform=fig.transFigure, **kw))
 
-    def mm_text(x, y, txt, color, ha="left", va="top", size=None):
-        fig.text(fx(x), fy(y), txt, color=color, ha=ha, va=va, fontsize=size or fpt)
+    def mm_text(x, y, txt, color, ha="left", va="top", size=None, bold=False):
+        fig.text(fx(x), fy(y), txt, color=color, ha=ha, va=va, fontsize=size or fpt, fontweight="bold" if bold else "normal")
+
+    name_bold = bool(s["labels"].get("bold"))   # channel names
 
     def mm_line(xs, ys, color, lw):
         fig.add_artist(Line2D([fx(x) for x in xs], [fy(y) for y in ys], transform=fig.transFigure, color=color,
@@ -428,7 +430,7 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
             panel(rect, rgb, s_view, f"single_{i + 1:02d}_{_safe(ch['label'])}")
             if s["panels"]["singles_names"]:
                 m = 0.8 * fmm
-                mm_text(rect[0] + m, rect[1] + m, ch["label"], "#ffffff" if gray else ch["color"])
+                mm_text(rect[0] + m, rect[1] + m, ch["label"], "#ffffff" if gray else ch["color"], bold=name_bold)
             if sb_where is True or (sb_where == "first" and i == 0):
                 L = scalebar(rect, s_view, s_len)
                 if not show_main and i == 0:
@@ -440,7 +442,7 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
     if lay["side"] and st["side_fill"] != "none":
         mm_rect(*lay["side"], facecolor=side_bg, edgecolor="none", linewidth=0, zorder=-10)
     for (x, y), ch in zip(lay["labels"], chans):
-        mm_text(x, y, ch["label"], ch["color"])
+        mm_text(x, y, ch["label"], ch["color"], bold=name_bold)
     lg = lay["legend"]
     if lg:
         L = p.legend
