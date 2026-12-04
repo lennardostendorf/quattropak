@@ -146,8 +146,8 @@ def normalize(spec: dict) -> dict:
     if not s["panels"]["main"]:
         if not singles_list(s):
             raise ValueError("panels.main is false, but there are no single-channel panels to show")
-    elif not chans and not (s["cells"] and not s["cells"]["show_image"]):
-        raise ValueError("spec.channels is empty: choose at least one channel")
+    elif not chans and not s["cells"]:   # cells alone make a figure (on black where no channel is shown)
+        raise ValueError("spec.channels is empty: choose at least one channel, or show cells")
     for ch in chans + s["extra_channels"]:
         ch.setdefault("label", ch["name"])
         ch.setdefault("gamma", 1.0)
