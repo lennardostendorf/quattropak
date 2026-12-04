@@ -162,6 +162,21 @@ def test_render_cells(data, cells):
     assert "Cells:" in txt
 
 
+def test_cells_without_channels(data):
+    """Cells coloured by a marker make a figure on their own, with or without the (then black) image:
+    the composer allows removing every channel, so render must too."""
+    c = {"mask": {"path": "labels.tif"}, "tables": ["cells.csv"], "color_by": "marker", "column": "CD3:cell:mean",
+         "style": "fill", "legend": True}
+    with pytest.raises(ValueError, match="choose at least one channel"):
+        normalize(base_spec(channels=[]))
+    for show_image in (True, False):
+        spec = base_spec(channels=[], cells={**c, "show_image": show_image},
+                         output={"basename": "only", "width_mm": 80, "dpi": 100, "formats": ["png", "svg"]})
+        files = render(spec, out_base="only")
+        assert any(f.name == "only.png" for f in files)
+        assert "Cells:" in (data["dir"] / "only_legend.txt").read_text()
+
+
 def test_render_dots_without_mask(data):
     spec = base_spec(cells={"tables": ["cells.csv"], "color_by": "cluster", "column": "cluster"})
     s = normalize(spec)
