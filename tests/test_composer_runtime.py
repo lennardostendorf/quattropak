@@ -157,6 +157,7 @@ await drawAll();
 out.facets = { main: lastLay.main, n: lastLay.singles.length, W: lastLay.W, right: Math.max(...lastLay.singles.map(r => r[0] + r[2])) };
 setDrawing(true); await drawAll(); out.drawingMain = !!lastLay.main; setDrawing(false); await drawAll();
 out.afterDrawing = lastLay.main;
+out.infoSingles = $("sizeinfo").innerHTML;
 // 6. the note in basic mode names advanced settings in use
 setAdvanced(false); spec.arrows = merge(M.defaults.arrows_defaults, { items: [{ x: 1, y: 1 }] }); out.inUse = advancedInUse(spec);
 // 7. the controls: every kind of input sets the spec value it stands for
@@ -192,6 +193,12 @@ switchMarker(spec.channels[1], "Ki67"); switchMarker(spec.channels[1], "no such 
 const sw = spec.channels[1];
 out.switched = { names: spec.channels.map((c) => c.name), label: sw.label, colour: sw.color === colBefore, range: [sw.min, sw.max], gamma: sw.gamma };
 await drawAll(); out.switchedSingles = lastLay.singles ? lastLay.singles.length : 0;
+// 10. bold channel names; a scale bar without its length, which the information line gives
+spec = clone(BASE); spec.cells = null; spec.labels.bold = true; spec.scalebar.text = false; spec.scalebar.length_um = 50;
+const calls = $("fig")._calls; calls.text.length = 0;
+await drawAll();
+out.noBarText = calls.text.filter((t) => t.includes("µm"));
+out.info = $("sizeinfo").innerHTML;
 console.log(JSON.stringify(out));
 """
 
@@ -245,6 +252,10 @@ def test_composer_runs(data, tmp_path):
     assert r["cardOptions"] == ["<option selected>DAPI", "<option>Ki67"]
     # switching keeps place and colour, takes the new marker's name and auto range; unknown markers and
     # markers already in the figure are ignored
+    # without the length on the bar, the information line gives it (main image and inset; single panels only)
+    assert r["noBarText"] == []
+    assert re.search(r"Scale bar: <b>50 µm</b>; inset: <b>\d+ µm</b>\.$", r["info"])
+    assert re.search(r"Scale bar on the single-channel panels: <b>\d+ µm</b>\.$", r["infoSingles"])
     assert r["switched"] == {"names": ["DAPI", "Ki67"], "label": "Ki67", "colour": True, "range": ki_auto, "gamma": 1}
 
     # main panel = Python composite of the same preview data, rotated 90 and mirrored

@@ -59,8 +59,23 @@ def test_spec_validation():
         normalize(base_spec(inset={"bbox_px": [10, 10, 5, 20]}))
     with pytest.raises(ValueError):
         normalize(base_spec(cells={"color_by": "cluster", "column": "x", "mask": {"path": "m.tif"}}))
+    with pytest.raises(ValueError):
+        normalize(base_spec(labels={"bold": "yes"}))
     s = normalize(base_spec())
-    assert s["channels"][0]["label"] == "DAPI" and s["style"]["background"] == "white"
+    assert s["channels"][0]["label"] == "DAPI" and s["style"]["background"] == "white" and s["labels"]["bold"] is False
+
+
+def test_bold_channel_names_and_bar_without_length(data):
+    """labels.bold sets the channel names (beside the image and on the single panels) in bold; without
+    scalebar.text the bar has no length on it, which the legend file still gives."""
+    spec = base_spec(panels={"singles": "below"}, labels={"bold": True}, scalebar={"text": False, "length_um": 50},
+                     output={"basename": "b", "width_mm": 120, "dpi": 100, "formats": ["svg"]})
+    render(spec, out_base="b")
+    svg = (data["dir"] / "b.svg").read_text()
+    names = re.findall(r'<text[^>]*style="([^"]*)"[^>]*>(DAPI|CD3)</text>', svg)
+    assert len(names) == 4 and all("bold" in st or "700" in st for st, _ in names)
+    assert "50 µm" not in svg
+    assert "Scale bar: 50 µm" in (data["dir"] / "b_legend.txt").read_text()
 
 
 def test_render_all_formats_and_reproducible(data):
