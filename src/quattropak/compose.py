@@ -18,7 +18,7 @@ import numpy as np
 from . import __version__
 from .cells import (Mask, cmap_lut, column_kinds, load_tables, resize_labels, xy_columns)
 from .geometry import geometry_bbox, pick_geojson, polygon_mask, polygon_rings
-from .image import area_resize, auto_range, channel_stats, default_color, open_image
+from .image import area_resize, auto_range, channel_stats, default_color, image_label, image_stem, open_image
 from .spec import ARROW_COLORS, CMAPS, DEFAULTS, normalize, store_path
 
 log = logging.getLogger("quattropak")
@@ -229,23 +229,23 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
     if geom is not None:
         rings = [(r - (x0, y0)).round(2).tolist() for r in polygon_rings(geom)]
     cmaps = {n: np.round(cmap_lut(n) * 255).astype(int).ravel().tolist() for n in CMAPS}
-    rid = hashlib.sha1(f"{Path(image_path).name}|{bbox}|{img.channel_names}".encode()).hexdigest()[:12]
+    rid = hashlib.sha1(f"{image_label(image_path)}|{bbox}|{img.channel_names}".encode()).hexdigest()[:12]
     manifest = {
         "version": __version__, "created": time.strftime("%Y-%m-%d %H:%M"), "id": rid,
-        "image": {"name": Path(image_path).name, **img.describe()},
+        "image": {"name": image_label(image_path), **img.describe()},
         "bbox": bbox, "preview": {"w": pw, "h": ph}, "rings": rings,
         "stats": stats, "auto": autos, "chunks": chunks, "detail": detail, "cells": cells_meta,
         "cmaps": cmaps, "defaults": DEFAULTS, "arrow_colors": list(ARROW_COLORS), "spec": spec,
     }
     tpl = resources.files("quattropak").joinpath("composer/composer.html").read_text(encoding="utf-8")
-    title = f"quattropak · {Path(image_path).name}" + (f" · {region.get('name')}" if region.get("name") else "")
+    title = f"quattropak · {image_label(image_path)}" + (f" · {region.get('name')}" if region.get("name") else "")
     html = (tpl.replace("__TITLE__", title.replace("<", "&lt;"))
                .replace("/*__MANIFEST__*/null", json.dumps(manifest, allow_nan=False).replace("</", "<\\/"))
                .replace("<!--__DATA__-->", "\n".join(scripts)))
     logo = resources.files("quattropak").joinpath("assets/logo.svg").read_text(encoding="utf-8")
     html = (html.replace("__LOGO_SVG__", logo)
                 .replace("__FAVICON__", "data:image/svg+xml;base64," + base64.b64encode(logo.encode()).decode()))
-    out_path = Path(out_path) if out_path else Path(f"{Path(image_path).name.split('.')[0]}_composer.html")
+    out_path = Path(out_path) if out_path else Path(f"{image_stem(image_path)}_composer.html")
     out_path.write_text(html, encoding="utf-8")
     img.close()
     log.info("composer written: %s (%.1f MB, %.0f s). Open it in a browser.", out_path, out_path.stat().st_size / 1e6,
