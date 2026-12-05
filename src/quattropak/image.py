@@ -93,17 +93,30 @@ class _Image:
         pass
 
     def describe(self) -> dict:
-        return {"channels": list(self.channel_names), "shape": [int(self.n_channels), int(self.height), int(self.width)],
-                "pixel_size_um": self.pixel_size_um, "dtype": str(self.dtype)}
+        d = {"channels": list(self.channel_names), "shape": [int(self.n_channels), int(self.height), int(self.width)],
+             "pixel_size_um": self.pixel_size_um, "dtype": str(self.dtype)}
+        if getattr(self, "series_index", 0):
+            d["series"] = int(self.series_index)
+        return d
+
+    def series_list(self) -> list[dict]:
+        """Every image of a multi-image file: index, name, axes and shape (for `inspect`)."""
+        return []
 
 
 class TiffImage(_Image):
-    """OME-TIFF (vollmilch, QuPath, bfconvert, ...), Akoya/PerkinElmer .qptiff, or a plain TIFF."""
+    """OME-TIFF (vollmilch, QuPath, bfconvert, ...), Akoya/PerkinElmer .qptiff, or a plain TIFF.
+    `series` picks an image of a multi-image file (OME <Image>s: ROIs, scenes); default the first."""
 
-    def __init__(self, path, pixel_size_um: float | None = None):
+    def __init__(self, path, pixel_size_um: float | None = None, series: int = 0):
         self.path = str(path)
         self.tf = tifffile.TiffFile(self.path)
-        s = self.tf.series[0]
+        self.n_series = len(self.tf.series)
+        if not 0 <= series < self.n_series:
+            self.tf.close()
+            raise ValueError(f"{path}: series {series} does not exist (the file has {self.n_series}: 0-{self.n_series - 1})")
+        self.series_index = series
+        s = self.tf.series[series]
         self.series = s
         axes = s.axes.upper()
         for ax, n in zip(axes, s.shape):
@@ -117,16 +130,10 @@ class TiffImage(_Image):
         self.dtype = s.dtype
         names, px = None, None
         ome = self.tf.ome_metadata
-        if ome:
-            names = re.findall(r"<Channel\b[^>]*?\bName=\"([^\"]*)\"", ome)
-            m = re.search(r"PhysicalSizeX=\"([0-9.eE+-]+)\"", ome)
-            if m:
-                px = float(m.group(1))
-                mu = re.search(r"PhysicalSizeXUnit=\"([^\"]+)\"", ome)
-                if mu and mu.group(1) == "nm":
-                    px /= 1000.0
-                elif mu and mu.group(1) == "mm":
-                    px *= 1000.0
+        if ome:  # names and pixel size of this series' own <Image>, not of the whole OME-XML
+            block = _ome_image_block(ome, self.tf, series)
+            if block:
+                names, px = _ome_block_channels(block), _ome_block_pixel_size(block)
         elif self.caxis == "C":
             names = _qptiff_channel_names(s.pages, self.n_channels)
         if not names or len(names) != self.n_channels:
@@ -162,13 +169,17 @@ class TiffImage(_Image):
     def close(self):
         self.tf.close()
 
+    def series_list(self) -> list[dict]:
+        return [{"index": i, "name": s.name or "", "axes": s.axes, "shape": list(s.shape)} for i, s in enumerate(self.tf.series)]
+
 
 OmeImage = TiffImage  # former name
 
 
 # ---------------------------------------------------------------------------- OME-Zarr
 _UNIT_UM = {"micrometer": 1.0, "micron": 1.0, "µm": 1.0, "μm": 1.0, "um": 1.0, "nanometer": 1e-3, "nm": 1e-3,
-            "millimeter": 1e3, "mm": 1e3, "centimeter": 1e4, "cm": 1e4, "meter": 1e6, "m": 1e6, "angstrom": 1e-4}
+            "millimeter": 1e3, "mm": 1e3, "centimeter": 1e4, "cm": 1e4, "meter": 1e6, "m": 1e6, "angstrom": 1e-4,
+            "å": 1e-4}
 
 
 def _ngff_attrs(group) -> dict:
@@ -186,11 +197,44 @@ def _ngff_scale(transforms):
     return s
 
 
+def _ome_image_blocks(xml: str) -> list[str]:
+    return re.findall(r"<(?:\w+:)?Image\b.*?</(?:\w+:)?Image>", xml, re.S)
+
+
+def _ome_block_channels(block: str) -> list[str] | None:
+    return re.findall(r"<(?:\w+:)?Channel\b[^>]*?\bName=\"([^\"]*)\"", block) or None
+
+
+def _ome_block_pixel_size(block: str) -> float | None:
+    m = re.search(r"<(?:\w+:)?Pixels\b[^>]*>", block)
+    v = re.search(r"\bPhysicalSizeX=\"([0-9.eE+-]+)\"", m.group(0)) if m else None
+    if not v:
+        return None
+    u = re.search(r"\bPhysicalSizeXUnit=\"([^\"]+)\"", m.group(0))
+    f = _UNIT_UM.get(u.group(1).lower()) if u else 1.0  # OME default unit: µm
+    if f is None:
+        log.warning("unknown PhysicalSizeXUnit %r", u.group(1))
+        return None
+    return float(v.group(1)) * f
+
+
+def _ome_image_block(xml: str, tf, index: int) -> str | None:
+    """The OME <Image> of tifffile series `index`: tifffile lists them in document order; if the
+    counts differ (e.g. images stored in other files), match the series name."""
+    blocks = _ome_image_blocks(xml)
+    if len(blocks) == len(tf.series):
+        return blocks[index]
+    name = tf.series[index].name
+    if name:
+        hits = [b for b in blocks if re.match(rf"<(?:\w+:)?Image\b[^>]*\bName=\"{re.escape(name)}\"", b)]
+        if len(hits) == 1:
+            return hits[0]
+    return blocks[index] if index < len(blocks) else None
+
+
 def _ome_xml_channel_names(xml: str, series: int) -> list[str] | None:
-    images = re.findall(r"<(?:\w+:)?Image\b.*?</(?:\w+:)?Image>", xml, re.S)
-    if series < len(images):
-        return re.findall(r"<(?:\w+:)?Channel\b[^>]*?\bName=\"([^\"]*)\"", images[series]) or None
-    return None
+    blocks = _ome_image_blocks(xml)
+    return _ome_block_channels(blocks[series]) if series < len(blocks) else None
 
 
 def _is_bioformats2raw(group) -> bool:
@@ -203,14 +247,23 @@ class ZarrImage(_Image):
     pyramid level. A bioformats2raw collection opens its series 0; give <collection>/<n> for
     another series."""
 
-    def __init__(self, path, pixel_size_um: float | None = None):
+    def __init__(self, path, pixel_size_um: float | None = None, series: int = 0):
         import zarr
 
         p = Path(path)
         g = zarr.open_group(str(p), mode="r")
+        self.n_series, self.series_index = 1, 0
         if _is_bioformats2raw(g):
-            p = p / "0"
+            ser = sorted((d.name for d in p.iterdir() if d.name.isdigit()), key=int)
+            self.n_series = len(ser)
+            if str(series) not in ser:
+                raise ValueError(f"{path}: series {series} does not exist (series: {', '.join(ser)})")
+            self.series_index = series
+            self._series_names = ser
+            p = p / str(series)
             g = zarr.open_group(str(p), mode="r")
+        elif series:
+            raise ValueError(f"{path}: one image, no series {series}")
         self.path = str(p)
         meta = _ngff_attrs(g)
         ms = meta.get("multiscales")
@@ -263,6 +316,9 @@ class ZarrImage(_Image):
             names = [f"ch{i}" for i in range(self.n_channels)]
         self.channel_names = _dedupe(names)
 
+    def series_list(self) -> list[dict]:
+        return [{"index": int(n), "name": "", "axes": "", "shape": []} for n in getattr(self, "_series_names", [])]
+
     def _read_level(self, c: int, level: int, box):
         x0, y0, x1, y1 = box
         idx = tuple(slice(y0, y1) if n == "y" else slice(x0, x1) if n == "x" else c if i == self.caxis else 0
@@ -275,22 +331,25 @@ def is_zarr_path(path) -> bool:
     return p.is_dir() or any(part.lower().endswith(".zarr") for part in p.parts)
 
 
-def image_label(path) -> str:
-    """Display name of an image: the file name; slide.ome.zarr for an OME-Zarr image or a
-    bioformats2raw collection; slide.ome.zarr/1 for one of its series."""
+def image_label(path, series: int = 0) -> str:
+    """Display name of an image: the file name, with "(series n)" for a later image of a multi-image
+    TIFF; slide.ome.zarr for an OME-Zarr image or a bioformats2raw collection; slide.ome.zarr/1 for
+    one of its series."""
     p = Path(path)
     if p.name.isdigit() and is_zarr_path(p.parent) and (p.parent / "OME").is_dir():
         return f"{p.parent.name}/{p.name}"
+    if series:
+        return f"{p.name}/{series}" if p.is_dir() else f"{p.name} (series {series})"
     return p.name
 
 
-def image_stem(path) -> str:
-    """File-name stem for outputs: slide for slide.ome.tif / slide.ome.zarr, slide_1 for series 1."""
-    lab = image_label(path)
-    if "/" in lab:
-        root, s = lab.split("/", 1)
-        return re.sub(r"\.(ome\.)?zarr$", "", root, flags=re.I) + ("" if s == "0" else f"_{s}")
-    return lab.split(".")[0]
+def image_stem(path, series: int = 0) -> str:
+    """File-name stem for outputs: slide for slide.ome.tif / slide.ome.zarr, slide_s1 for series 1."""
+    p = Path(path)
+    if p.name.isdigit() and is_zarr_path(p.parent) and (p.parent / "OME").is_dir():
+        p, series = p.parent, int(p.name)
+    stem = re.sub(r"\.(ome\.)?zarr$", "", p.name, flags=re.I) if p.is_dir() else p.name.split(".")[0]
+    return stem + (f"_s{series}" if series else "")
 
 
 def area_resize(a: np.ndarray, out_shape) -> np.ndarray:
@@ -354,12 +413,12 @@ def auto_range(st: dict) -> tuple[float, float]:
     return float(lo), float(hi)
 
 
-def open_image(path, pixel_size_um=None) -> _Image:
+def open_image(path, pixel_size_um=None, series: int = 0) -> _Image:
     """TIFF (OME-TIFF, .qptiff) or OME-Zarr (a folder: an image, a bioformats2raw collection or
-    one of its series)."""
+    one of its series). `series`: image of a multi-image TIFF or of a bioformats2raw collection."""
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(path)
     if p.is_dir():
-        return ZarrImage(p, pixel_size_um)
-    return TiffImage(p, pixel_size_um)
+        return ZarrImage(p, pixel_size_um, int(series or 0))
+    return TiffImage(p, pixel_size_um, int(series or 0))

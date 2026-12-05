@@ -127,3 +127,14 @@ def write_qptiff(path, stack, names, px=0.4977):
         for a, n in zip(stack, names):
             tw.write(a[::2, ::2], tile=(64, 64), description=desc("ReducedResolution", n), software="PerkinElmer-QPI",
                      metadata=None)
+
+
+def write_multi_ometiff(path, img, names=("DAPI", "CD3", "Ki67"), px=0.5):
+    """OME-TIFF with three <Image>s, as from MCD Viewer or bfconvert: ROI_A (img), a macro RGB
+    image, ROI_B (img flipped, channels in another order)."""
+    md = {"axes": "CYX", "PhysicalSizeX": px, "PhysicalSizeY": px, "PhysicalSizeXUnit": "µm", "PhysicalSizeYUnit": "µm"}
+    with tifffile.TiffWriter(path, ome=True) as tw:
+        tw.write(img, photometric="minisblack", metadata={**md, "Name": "ROI_A", "Channel": {"Name": list(names)}})
+        tw.write(np.zeros((40, 50, 3), np.uint8), photometric="rgb", metadata={"axes": "YXS", "Name": "macro"})
+        tw.write(img[::-1, ::-1, ::-1].copy(), photometric="minisblack",
+                 metadata={**md, "Name": "ROI_B", "Channel": {"Name": list(names)[::-1]}})
