@@ -153,7 +153,7 @@ def legend_info(spec, df_reg):
 def prepare(spec: dict, spec_path=None, root=None) -> Prepared:
     spec = normalize(spec)
     ipath = resolve_path(spec["image"]["path"], spec_path, root)
-    img = open_image(ipath, spec["image"].get("pixel_size_um_override"))
+    img = open_image(ipath, spec["image"].get("pixel_size_um_override"), spec["image"].get("series", 0))
     check_image(spec, img, ipath)
     if not img.pixel_size_um:
         raise ValueError("the image has no pixel size; set image.pixel_size_um_override in the spec")
@@ -518,7 +518,7 @@ def methods_text(p: Prepared, sb_main, sb_inset) -> str:
     s = p.spec
     px = p.img.pixel_size_um
     x0, y0, x1, y1 = p.bbox
-    lines = [f"Figure rendered with quattropak {__version__} from {image_label(s['image']['path'])} "
+    lines = [f"Figure rendered with quattropak {__version__} from {image_label(s['image']['path'], s['image'].get('series', 0))} "
              f"({px:g} µm/pixel).",
              f"Region: {s['region'].get('name') or s['region']['type']}, {(x1 - x0) * px:.0f} x {(y1 - y0) * px:.0f} µm "
              f"(pixels x {x0}-{x1}, y {y0}-{y1})" + (f", rotated {s['view']['rotate']}°" if s['view']['rotate'] else "")

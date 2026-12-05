@@ -1298,7 +1298,7 @@ $("fLoad").onchange = async e => {
 (async function start() {
   try {
     const stored = localStorage.getItem(STORE);
-    if (stored) { const s = withDefaults(JSON.parse(stored)); if (s.image && s.image.path === spec.image.path) spec = s; }
+    if (stored) { const s = withDefaults(JSON.parse(stored)); if (s.image && s.image.path === spec.image.path && (s.image.series || 0) === (spec.image.series || 0)) spec = s; }
   } catch (e) { /* ignore broken or blocked storage */ }
   $("hmeta").textContent = `${M.image.name} · ${spec.region.name ? spec.region.name + " · " : ""}${(RW * PX).toFixed(0)} × ${(RH * PX).toFixed(0)} µm · ${M.image.channels.length} channels · ${PX} µm/px · preview ${PW} × ${PH} px · v${M.version}`;
   try { advanced = localStorage.getItem(UI_STORE) === "1"; } catch (e) { /* storage unavailable */ }

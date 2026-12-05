@@ -70,6 +70,9 @@ def normalize(spec: dict) -> dict:
         raise ValueError(f"spec_version {s['spec_version']} is newer than this quattropak ({__version__}); please update")
     if not s.get("image", {}).get("path"):
         raise ValueError("spec.image.path is missing")
+    ser = s["image"].get("series", 0)
+    if not isinstance(ser, int) or isinstance(ser, bool) or ser < 0:
+        raise ValueError(f"spec.image.series must be a whole number >= 0 (is {ser!r})")
     for k in ("region", "view", "panels", "labels", "scalebar", "style", "output"):
         s[k] = _merge(DEFAULTS[k], s.get(k) or {})
     if s.get("inset"):

@@ -45,7 +45,7 @@ quattropak render figure.json                            # -> figures/<file name
 quattropak compose figure.json                           # open a saved spec again
 ```
 
-**Images:** OME-TIFF (as written by vollmilch, QuPath or bfconvert), Akoya/PerkinElmer `.qptiff` (marker names from the page descriptions) and OME-Zarr: OME-NGFF 0.4 and 0.5, read with zarr-python ≥ 3 (no `ome-zarr` package needed), including bioformats2raw output (`slide.ome.zarr` opens series 0, `slide.ome.zarr/1` another series). Pyramid levels are used for previews and downsampled panels.
+**Images:** OME-TIFF (as written by vollmilch, QuPath or bfconvert), Akoya/PerkinElmer `.qptiff` (marker names from the page descriptions) and OME-Zarr: OME-NGFF 0.4 and 0.5, read with zarr-python ≥ 3 (no `ome-zarr` package needed), including bioformats2raw output (`slide.ome.zarr` opens series 0, `slide.ome.zarr/1` another series). Files with several images (OME-TIFF ROIs or scenes, bioformats2raw series): `quattropak inspect` lists them, `--series N` picks one (stored as `image.series` in the spec; with `--vollmilch` the sample's series is used). Pyramid levels are used for previews and downsampled panels.
 
 Run the commands from your project folder: image paths are written into the spec relative to the folder you run `compose` in. `render` looks for them relative to that folder, then next to the spec, then under `--root`. It checks that the image it finds has the channels and size recorded in the spec.
 

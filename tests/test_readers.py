@@ -9,7 +9,7 @@ import pytest
 import tifffile
 from PIL import Image
 
-from conftest import base_spec, write_bf2raw, write_ngff, write_qptiff
+from conftest import base_spec, write_bf2raw, write_multi_ometiff, write_ngff, write_qptiff
 from quattropak.cli import main
 from quattropak.compose import build_composer
 from quattropak.image import TiffImage, ZarrImage, image_label, image_stem, open_image
@@ -52,7 +52,7 @@ def test_bioformats2raw(data):
     assert img.channel_names == NAMES and img.pixel_size_um == 0.5 and img.width == 400
     s1 = open_image("slide.ome.zarr/1")
     assert s1.channel_names == ["R", "G", "B"] and s1.width == 60
-    assert image_label("slide.ome.zarr/1") == "slide.ome.zarr/1" and image_stem("slide.ome.zarr/1") == "slide_1"
+    assert image_label("slide.ome.zarr/1") == "slide.ome.zarr/1" and image_stem("slide.ome.zarr/1") == "slide_s1"
     assert image_stem("slide.ome.zarr/0") == "slide" and image_label("slide.ome.zarr") == "slide.ome.zarr"
     with pytest.raises(FileNotFoundError):
         open_image("missing.ome.zarr")
@@ -87,3 +87,54 @@ def test_vollmilch_sample_with_zarr_image(data):
     html = (data["dir"] / "slide_composer.html").read_text()
     man = json.loads(re.search(r"const M = (\{.*?\});\n", html, re.S).group(1))
     assert man["image"]["name"] == "slide.ome.zarr/0" and man["image"]["channels"] == NAMES
+
+
+# ---------------------------------------------------------------------------- multi-image OME-TIFF
+def test_multi_image_ome_tiff(data, capsys):
+    write_multi_ometiff("multi.ome.tif", data["img"], NAMES)
+    a = open_image("multi.ome.tif")  # series 0: its own channel names, not all <Channel>s of the file
+    assert a.channel_names == NAMES and a.pixel_size_um == 0.5 and a.n_series == 3
+    assert np.array_equal(a.read("CD3"), data["img"][1])
+    b = open_image("multi.ome.tif", series=2)
+    assert b.channel_names == NAMES[::-1] and b.describe()["series"] == 2
+    assert np.array_equal(b.read("CD3"), data["img"][1, ::-1, ::-1])  # by name, whatever its position
+    assert open_image("multi.ome.tif", series=1).channel_names == ["ch0", "ch1", "ch2"]  # the RGB macro
+    with pytest.raises(ValueError, match="series 3 does not exist"):
+        open_image("multi.ome.tif", series=3)
+    assert image_label("multi.ome.tif", 2) == "multi.ome.tif (series 2)" and image_stem("multi.ome.tif", 2) == "multi_s2"
+    main(["inspect", "multi.ome.tif", "--series", "2"])
+    out = capsys.readouterr().out
+    assert "(series 2 of 3)" in out and "ROI_B" in out and "macro" in out and "channels: Ki67, CD3, DAPI" in out
+
+
+def test_compose_and_render_series(data):
+    write_multi_ometiff("multi.ome.tif", data["img"], NAMES)
+    main(["compose", "multi.ome.tif", "--series", "2", "--preview-px", "200"])
+    html = (data["dir"] / "multi_s2_composer.html").read_text()
+    man = json.loads(re.search(r"const M = (\{.*?\});\n", html, re.S).group(1))
+    assert man["spec"]["image"]["series"] == 2 and man["image"]["name"] == "multi.ome.tif (series 2)"
+    assert man["spec"]["image"]["channels"] == NAMES[::-1]
+    # rendering the series gives the same figure as the same pixels in a file of their own
+    tifffile.imwrite("roi_b.ome.tif", data["img"][::-1, ::-1, ::-1].copy(), photometric="minisblack", ome=True,
+                     metadata={"axes": "CYX", "Channel": {"Name": NAMES[::-1]}, "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
+    out = {}
+    for name, extra in (("series", {"path": "multi.ome.tif", "series": 2}), ("single", {"path": "roi_b.ome.tif"})):
+        spec = base_spec(image=extra, output={"basename": name, "width_mm": 60, "dpi": 150, "formats": ["png"]})
+        render(spec, out_base=name)
+        out[name] = np.asarray(Image.open(f"{name}.png"))
+    assert np.array_equal(out["series"], out["single"])
+    assert "multi.ome.tif (series 2)" in (data["dir"] / "suppl" / "series_legend.txt").read_text()
+    with pytest.raises(ValueError, match="series must be"):
+        render(base_spec(image={"path": "multi.ome.tif", "series": -1}), out_base="bad")
+
+
+def test_vollmilch_sample_series(data):
+    write_multi_ometiff("multi.ome.tif", data["img"], NAMES)
+    sd = data["dir"] / "vollmilch_out" / "samples" / "multi_ROI_B"
+    sd.mkdir(parents=True)
+    (sd / "meta.json").write_text(json.dumps({"sample": "multi_ROI_B", "image": "multi_ROI_B", "name": "multi_ROI_B",
+                                              "bbox": [0, 300, 0, 400], "image_path": str(data["dir"] / "multi.ome.tif"),
+                                              "image_series": 2}))
+    main(["compose", "--vollmilch", str(data["dir"]), "--sample", "multi_ROI_B", "--preview-px", "200"])
+    man = json.loads(re.search(r"const M = (\{.*?\});\n", (data["dir"] / "multi_s2_composer.html").read_text(), re.S).group(1))
+    assert man["spec"]["image"]["series"] == 2 and man["image"]["channels"] == NAMES[::-1]

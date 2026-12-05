@@ -34,14 +34,20 @@ def cmd_inspect(a):
     from .geometry import read_geojson
     from .image import open_image
 
-    img = open_image(a.image)
+    img = open_image(a.image, series=a.series)
     d = img.describe()
-    print(f"{a.image}")
+    ser = img.series_list()
+    print(f"{a.image}" + (f"  (series {a.series} of {len(ser)})" if len(ser) > 1 else ""))
     print(f"  {d['shape'][2]} x {d['shape'][1]} px, {d['shape'][0]} channels, {d['dtype']}, "
           f"pixel size {d['pixel_size_um'] or '?'} µm, pyramid levels: {len(img.levels)}")
     if d["pixel_size_um"]:
         print(f"  {d['shape'][2] * d['pixel_size_um']:.0f} x {d['shape'][1] * d['pixel_size_um']:.0f} µm")
     print("  channels: " + ", ".join(d["channels"]))
+    if len(ser) > 1:
+        print("  series (pick one with --series N):")
+        for s in ser:
+            desc = " ".join(x for x in (s["name"], " x ".join(f"{a}{n}" for a, n in zip(s["axes"], s["shape"]))) if x)
+            print(f"    {s['index']}{'*' if s['index'] == a.series else ' '} {desc}")
     if a.geojson:
         for name, g in read_geojson(a.geojson):
             print(f"  region {name!r} ({g['type']})")
@@ -61,6 +67,8 @@ def _vollmilch(a):
         sys.exit(f"{meta_p} not found")
     meta = json.loads(meta_p.read_text())
     image = a.input or meta.get("image_path")
+    if a.series is None and not a.input:
+        a.series = int(meta.get("image_series") or 0)
     if not image or not Path(image).exists():
         sys.exit(f"image {image!r} from {meta_p} not found; give the image path as the first argument")
     if meta.get("geometry"):
@@ -99,11 +107,12 @@ def cmd_compose(a):
         image, mask, tables = a.input, a.mask, list(a.cells or [])
     offset = tuple(int(v) for v in a.mask_offset.split(",")) if a.mask_offset else None
     chans = [c.strip() for c in a.channels.split(",")] if a.channels else None
-    stem = image_stem(image)
+    series = a.series or 0
+    stem = image_stem(image, series)
     out = a.output or f"{stem}_composer.html"
     build_composer(image_path=image, out_path=out, region=region, region_geojson=a.region, region_name=a.region_name,
                    inset_geojson=a.inset, inset_name=a.inset_name, mask_path=mask, mask_offset=offset,
-                   tables=tables, id_column=a.id_column, sample=a.sample, channels=chans, **kw)
+                   tables=tables, id_column=a.id_column, sample=a.sample, channels=chans, series=series, **kw)
 
 
 def _fmt(f: str) -> str:
@@ -187,12 +196,16 @@ def main(argv=None):
 
     p = sub.add_parser("inspect", help="channels, size and pixel size of an image (and region names of a GeoJSON)")
     p.add_argument("image")
+    p.add_argument("--series", type=int, default=0, help="image of a multi-image file (OME-TIFF ROIs/scenes, bioformats2raw series)")
     p.add_argument("--geojson")
     p.set_defaults(func=cmd_inspect)
 
     p = sub.add_parser("compose", help="write the interactive composer (HTML) for an image or a saved spec")
     p.add_argument("input", nargs="?", help="image (.ome.tif, .qptiff, .ome.zarr) or a saved figure spec (.json)")
     p.add_argument("-o", "--output", help="HTML file to write (default: <image>_composer.html)")
+    p.add_argument("--series", type=int, default=None,
+                   help="image of a multi-image file (OME-TIFF ROIs/scenes, bioformats2raw series); default 0, "
+                        "with --vollmilch the sample's series")
     p.add_argument("--region", help="GeoJSON (QuPath annotations): the region to show")
     p.add_argument("--region-name", help="which annotation of --region (default: the first)")
     p.add_argument("--inset", help="GeoJSON: region for the zoomed-in inset (it can also be drawn in the composer)")

@@ -56,6 +56,8 @@ def initial_spec(img, image_path, region, channels=None, inset=None, cells=None,
             "image": {"path": store_path(image_path), "channels": list(img.channel_names),
                       "shape": [img.n_channels, img.height, img.width], "pixel_size_um": img.pixel_size_um},
             "region": region, "channels": chans}
+    if getattr(img, "series_index", 0):
+        spec["image"]["series"] = int(img.series_index)  # image of a multi-image file
     if inset:
         spec["inset"] = inset
     if cells:
@@ -65,14 +67,16 @@ def initial_spec(img, image_path, region, channels=None, inset=None, cells=None,
 
 def build_composer(image_path=None, out_path=None, region_geojson=None, region_name=None, inset_geojson=None,
                    inset_name=None, mask_path=None, mask_offset=None, tables=(), id_column=None, sample=None,
-                   channels=None, spec=None, spec_path=None, preview_px=1000, root=None, region=None) -> Path:
+                   channels=None, spec=None, spec_path=None, preview_px=1000, root=None, region=None,
+                   series=0) -> Path:
     t0 = time.time()
     from .spec import resolve_path
 
     if spec is not None:  # re-open a saved spec
         spec = normalize(spec)
         image_path = resolve_path(spec["image"]["path"], spec_path, root)
-    img = open_image(image_path)
+        series = spec["image"].get("series", 0)
+    img = open_image(image_path, series=series)
     if not img.pixel_size_um:
         raise ValueError(f"{image_path}: no pixel size in the file")
     W, H = img.width, img.height
@@ -229,23 +233,23 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
     if geom is not None:
         rings = [(r - (x0, y0)).round(2).tolist() for r in polygon_rings(geom)]
     cmaps = {n: np.round(cmap_lut(n) * 255).astype(int).ravel().tolist() for n in CMAPS}
-    rid = hashlib.sha1(f"{image_label(image_path)}|{bbox}|{img.channel_names}".encode()).hexdigest()[:12]
+    rid = hashlib.sha1(f"{image_label(image_path, series)}|{bbox}|{img.channel_names}".encode()).hexdigest()[:12]
     manifest = {
         "version": __version__, "created": time.strftime("%Y-%m-%d %H:%M"), "id": rid,
-        "image": {"name": image_label(image_path), **img.describe()},
+        "image": {"name": image_label(image_path, series), **img.describe()},
         "bbox": bbox, "preview": {"w": pw, "h": ph}, "rings": rings,
         "stats": stats, "auto": autos, "chunks": chunks, "detail": detail, "cells": cells_meta,
         "cmaps": cmaps, "defaults": DEFAULTS, "arrow_colors": list(ARROW_COLORS), "spec": spec,
     }
     tpl = resources.files("quattropak").joinpath("composer/composer.html").read_text(encoding="utf-8")
-    title = f"quattropak · {image_label(image_path)}" + (f" · {region.get('name')}" if region.get("name") else "")
+    title = f"quattropak · {image_label(image_path, series)}" + (f" · {region.get('name')}" if region.get("name") else "")
     html = (tpl.replace("__TITLE__", title.replace("<", "&lt;"))
                .replace("/*__MANIFEST__*/null", json.dumps(manifest, allow_nan=False).replace("</", "<\\/"))
                .replace("<!--__DATA__-->", "\n".join(scripts)))
     logo = resources.files("quattropak").joinpath("assets/logo.svg").read_text(encoding="utf-8")
     html = (html.replace("__LOGO_SVG__", logo)
                 .replace("__FAVICON__", "data:image/svg+xml;base64," + base64.b64encode(logo.encode()).decode()))
-    out_path = Path(out_path) if out_path else Path(f"{image_stem(image_path)}_composer.html")
+    out_path = Path(out_path) if out_path else Path(f"{image_stem(image_path, series)}_composer.html")
     out_path.write_text(html, encoding="utf-8")
     img.close()
     log.info("composer written: %s (%.1f MB, %.0f s). Open it in a browser.", out_path, out_path.stat().st_size / 1e6,
