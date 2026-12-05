@@ -1,6 +1,6 @@
 """Command line interface:
 
-    quattropak inspect image.ome.tif [--geojson regions.geojson]
+    quattropak inspect image.ome.tif [--geojson regions.geojson]   # also .qptiff, .ome.zarr
     quattropak compose image.ome.tif [--region r.geojson] [--inset i.geojson] [--mask m.tif] [--cells t.csv] -o figure.html
     quattropak compose figure.json                      # re-open a saved spec
     quattropak compose --vollmilch vollmilch_out --sample S
@@ -81,6 +81,7 @@ def _vollmilch(a):
 
 def cmd_compose(a):
     from .compose import build_composer
+    from .image import image_stem
     from .spec import load_spec
 
     kw = dict(preview_px=a.preview_px, root=a.root)
@@ -94,11 +95,11 @@ def cmd_compose(a):
         image, region, mask, tables = _vollmilch(a)
     else:
         if not a.input:
-            sys.exit("give an image (.ome.tif), a saved figure.json, or --vollmilch")
+            sys.exit("give an image (.ome.tif, .qptiff, .ome.zarr), a saved figure.json, or --vollmilch")
         image, mask, tables = a.input, a.mask, list(a.cells or [])
     offset = tuple(int(v) for v in a.mask_offset.split(",")) if a.mask_offset else None
     chans = [c.strip() for c in a.channels.split(",")] if a.channels else None
-    stem = Path(image).name.split(".")[0]
+    stem = image_stem(image)
     out = a.output or f"{stem}_composer.html"
     build_composer(image_path=image, out_path=out, region=region, region_geojson=a.region, region_name=a.region_name,
                    inset_geojson=a.inset, inset_name=a.inset_name, mask_path=mask, mask_offset=offset,
@@ -190,7 +191,7 @@ def main(argv=None):
     p.set_defaults(func=cmd_inspect)
 
     p = sub.add_parser("compose", help="write the interactive composer (HTML) for an image or a saved spec")
-    p.add_argument("input", nargs="?", help="image (.ome.tif) or a saved figure spec (.json)")
+    p.add_argument("input", nargs="?", help="image (.ome.tif, .qptiff, .ome.zarr) or a saved figure spec (.json)")
     p.add_argument("-o", "--output", help="HTML file to write (default: <image>_composer.html)")
     p.add_argument("--region", help="GeoJSON (QuPath annotations): the region to show")
     p.add_argument("--region-name", help="which annotation of --region (default: the first)")

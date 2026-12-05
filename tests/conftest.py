@@ -64,3 +64,66 @@ def base_spec(**over):
          "output": {"basename": "fig", "width_mm": 120, "dpi": 200, "formats": ["png"]}}
     s.update(over)
     return s
+
+
+def write_ngff(path, stack, names=("DAPI", "CD3", "Ki67"), px=0.5, version="0.5", omero=True, levels=2):
+    """Minimal OME-NGFF image (axes c, y, x): 0.5 = Zarr v3 format, attributes under "ome";
+    0.4 = Zarr v2 format, attributes at the top level. Each level halves y and x."""
+    import zarr
+
+    g = zarr.open_group(str(path), mode="w", zarr_format=3 if version == "0.5" else 2)
+    datasets = []
+    for lv in range(levels):
+        f = 2 ** lv
+        a = np.ascontiguousarray(stack[:, ::f, ::f])
+        g.create_array(str(lv), data=a, chunks=(1, min(64, a.shape[1]), min(64, a.shape[2])))
+        datasets.append({"path": str(lv), "coordinateTransformations": [{"type": "scale", "scale": [1.0, px * f, px * f]}]})
+    axes = [{"name": "c", "type": "channel"}, {"name": "y", "type": "space", "unit": "micrometer"},
+            {"name": "x", "type": "space", "unit": "micrometer"}]
+    meta = {"multiscales": [{"axes": axes, "datasets": datasets}]}
+    if version == "0.4":
+        meta["multiscales"][0]["version"] = "0.4"
+    if omero:
+        meta["omero"] = {"channels": [{"label": n} for n in names]}
+    if version == "0.5":
+        g.attrs["ome"] = {"version": "0.5", **meta}
+    else:
+        g.attrs.update(meta)
+
+
+def write_bf2raw(root, series, version="0.5"):
+    """bioformats2raw collection: series = [(stack, names)], names only in OME/METADATA.ome.xml."""
+    import zarr
+    from pathlib import Path
+
+    root = Path(root)
+    g = zarr.open_group(str(root), mode="w", zarr_format=3 if version == "0.5" else 2)
+    if version == "0.5":
+        g.attrs["ome"] = {"version": "0.5", "bioformats2raw.layout": 3}
+    else:
+        g.attrs["bioformats2raw.layout"] = 3
+    xml = []
+    for i, (st, names) in enumerate(series):
+        write_ngff(root / str(i), st, names, version=version, omero=False)
+        xml.append(f'<Image ID="Image:{i}" Name="s{i}"><Pixels ID="Pixels:{i}">'
+                   + "".join(f'<Channel ID="Channel:{i}:{k}" Name="{c}"/>' for k, c in enumerate(names)) + "</Pixels></Image>")
+    (root / "OME").mkdir()
+    (root / "OME" / "METADATA.ome.xml").write_text(
+        '<?xml version="1.0"?><OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06">' + "".join(xml) + "</OME>")
+
+
+def write_qptiff(path, stack, names, px=0.4977):
+    """Akoya/PerkinElmer-style .qptiff: one page per channel with <Biomarker> in the description,
+    a thumbnail, and one reduced-resolution level."""
+    def desc(kind, n=""):
+        return (f"<PerkinElmer-QPI-ImageDescription><ImageType>{kind}</ImageType><Name>{n}</Name>"
+                f"<Biomarker>{n}</Biomarker></PerkinElmer-QPI-ImageDescription>")
+    with tifffile.TiffWriter(path) as tw:
+        for a, n in zip(stack, names):
+            tw.write(a, tile=(64, 64), description=desc("FullResolution", n), software="PerkinElmer-QPI", metadata=None,
+                     resolution=(1e4 / px, 1), resolutionunit="CENTIMETER")
+        th = (stack[0, ::8, ::8] // 256).astype(np.uint8)
+        tw.write(np.stack([th] * 3, -1), description=desc("Thumbnail"), software="PerkinElmer-QPI", metadata=None)
+        for a, n in zip(stack, names):
+            tw.write(a[::2, ::2], tile=(64, 64), description=desc("ReducedResolution", n), software="PerkinElmer-QPI",
+                     metadata=None)

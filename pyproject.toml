@@ -8,12 +8,12 @@ dynamic = ["version"]  # from src/quattropak/__init__.py
 description = "Publication-ready figures from multiplex histology images: compose in the browser, render reproducibly from a JSON spec"
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.24",
     "tifffile>=2023.7.10",
     "imagecodecs",
-    "zarr>=2.16",
+    "zarr>=3.3",  # OME-NGFF 0.5 (Zarr v3 format); tifffile's zarr access to TIFFs
     "matplotlib>=3.7",
     "shapely>=2.0",
     "pillow>=9",

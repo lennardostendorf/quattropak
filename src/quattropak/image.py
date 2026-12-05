@@ -1,6 +1,7 @@
-"""Reading OME-TIFF images (as written by vollmilch, QuPath, bfconvert, ...): channel names,
-pixel size, and one channel of one bounding box at a time, from a pyramid level when the file
-has one. Downsampling averages blocks of pixels (area), as image viewers do."""
+"""Reading images: OME-TIFF (as written by vollmilch, QuPath, bfconvert, ...), Akoya/PerkinElmer
+.qptiff and OME-Zarr (OME-NGFF 0.4 / 0.5, incl. bioformats2raw output): channel names, pixel size,
+and one channel of one bounding box at a time, from a pyramid level when the image has one.
+Downsampling averages blocks of pixels (area), as image viewers do."""
 from __future__ import annotations
 
 import logging
@@ -36,12 +37,68 @@ def _zarr_level(series, level):
         z = zarr.open(series.aszarr(level=level), mode="r")
         return z if hasattr(z, "shape") else z["0"]
     except Exception as e:  # pragma: no cover - depends on the installed zarr
-        log.debug("zarr access unavailable (%s)", e)
+        log.warning("zarr access to the TIFF unavailable (%s); reading whole pages (quattropak needs zarr >= 3.3)", e)
         return None
 
 
-class OmeImage:
-    """One multichannel 2-D image. bbox = (x0, y0, x1, y1) in full-resolution pixels."""
+def _qptiff_channel_names(pages, n) -> list[str] | None:
+    """Marker names of an Akoya/PerkinElmer .qptiff: <Biomarker> (else <Name>) of each page."""
+    names = []
+    for p in pages[:n]:
+        d = getattr(p, "description", "") or ""
+        m = re.search(r"<Biomarker>(.*?)</Biomarker>", d, re.S)
+        if not (m and m.group(1).strip()):
+            m = re.search(r"<Name>(.*?)</Name>", d, re.S)
+        if not m:
+            return None
+        names.append(m.group(1).strip())
+    return names
+
+
+class _Image:
+    """One multichannel 2-D image. bbox = (x0, y0, x1, y1) in full-resolution pixels. Backends set
+    path, channel_names, pixel_size_um, n_channels, height, width, dtype and levels
+    [(downsample factor, level index)], and implement _read_level and close."""
+
+    def channel_index(self, name) -> int:
+        if isinstance(name, int):
+            return name
+        if name in self.channel_names:
+            return self.channel_names.index(name)
+        low = [c.lower() for c in self.channel_names]
+        if str(name).lower() in low:
+            return low.index(str(name).lower())
+        raise KeyError(f"channel {name!r} not in the image. Channels: {', '.join(self.channel_names)}")
+
+    def _read_level(self, c: int, level: int, box):  # pragma: no cover - abstract
+        raise NotImplementedError
+
+    def read(self, channel, bbox=None, out_shape=None) -> np.ndarray:
+        """One channel of bbox. With out_shape=(h, w) the crop is downsampled by area
+        averaging (float32), reading the coarsest pyramid level that still has enough pixels."""
+        c = self.channel_index(channel)
+        x0, y0, x1, y1 = bbox if bbox is not None else (0, 0, self.width, self.height)
+        if out_shape is None or (out_shape[0] >= y1 - y0 and out_shape[1] >= x1 - x0):
+            return self._read_level(c, 0, (x0, y0, x1, y1))
+        need = (x1 - x0) / out_shape[1]
+        f, lvl = 1.0, 0
+        for lf, li in self.levels:
+            if lf <= need * 1.001 and lf > f:
+                f, lvl = lf, li
+        b = (int(np.floor(x0 / f)), int(np.floor(y0 / f)), int(np.ceil(x1 / f)), int(np.ceil(y1 / f)))
+        a = self._read_level(c, lvl, b)
+        return area_resize(a, out_shape)
+
+    def close(self):
+        pass
+
+    def describe(self) -> dict:
+        return {"channels": list(self.channel_names), "shape": [int(self.n_channels), int(self.height), int(self.width)],
+                "pixel_size_um": self.pixel_size_um, "dtype": str(self.dtype)}
+
+
+class TiffImage(_Image):
+    """OME-TIFF (vollmilch, QuPath, bfconvert, ...), Akoya/PerkinElmer .qptiff, or a plain TIFF."""
 
     def __init__(self, path, pixel_size_um: float | None = None):
         self.path = str(path)
@@ -70,27 +127,19 @@ class OmeImage:
                     px /= 1000.0
                 elif mu and mu.group(1) == "mm":
                     px *= 1000.0
+        elif self.caxis == "C":
+            names = _qptiff_channel_names(s.pages, self.n_channels)
         if not names or len(names) != self.n_channels:
             names = [f"ch{i}" for i in range(self.n_channels)]
         self.channel_names = _dedupe(names)
         self.pixel_size_um = float(pixel_size_um or px or _tiff_pixel_size(s.pages[0]) or 0) or None
-        # pyramid levels: (downsample factor, zarr array or None, level index)
+        # pyramid levels: (downsample factor, level index)
         self.levels = []
         for i, lv in enumerate(s.levels):
             lshp = dict(zip(lv.axes.upper(), lv.shape))
             f = self.width / lshp["X"]
             self.levels.append((f, i))
         self._z = {}
-
-    def channel_index(self, name) -> int:
-        if isinstance(name, int):
-            return name
-        if name in self.channel_names:
-            return self.channel_names.index(name)
-        low = [c.lower() for c in self.channel_names]
-        if str(name).lower() in low:
-            return low.index(str(name).lower())
-        raise KeyError(f"channel {name!r} not in the image. Channels: {', '.join(self.channel_names)}")
 
     def _read_level(self, c: int, level: int, box):
         """box = (x0, y0, x1, y1) in this level's pixels."""
@@ -110,28 +159,138 @@ class OmeImage:
         idx = [slice(y0, y1) if ax == "Y" else slice(x0, x1) if ax == "X" else c if ax == self.caxis else 0 for ax in self.axes]
         return a[tuple(idx)]
 
-    def read(self, channel, bbox=None, out_shape=None) -> np.ndarray:
-        """One channel of bbox. With out_shape=(h, w) the crop is downsampled by area
-        averaging (float32), reading the coarsest pyramid level that still has enough pixels."""
-        c = self.channel_index(channel)
-        x0, y0, x1, y1 = bbox if bbox is not None else (0, 0, self.width, self.height)
-        if out_shape is None or (out_shape[0] >= y1 - y0 and out_shape[1] >= x1 - x0):
-            return self._read_level(c, 0, (x0, y0, x1, y1))
-        need = (x1 - x0) / out_shape[1]
-        f, lvl = 1.0, 0
-        for lf, li in self.levels:
-            if lf <= need * 1.001 and lf > f:
-                f, lvl = lf, li
-        b = (int(np.floor(x0 / f)), int(np.floor(y0 / f)), int(np.ceil(x1 / f)), int(np.ceil(y1 / f)))
-        a = self._read_level(c, lvl, b)
-        return area_resize(a, out_shape)
-
     def close(self):
         self.tf.close()
 
-    def describe(self) -> dict:
-        return {"channels": list(self.channel_names), "shape": [int(self.n_channels), int(self.height), int(self.width)],
-                "pixel_size_um": self.pixel_size_um, "dtype": str(self.dtype)}
+
+OmeImage = TiffImage  # former name
+
+
+# ---------------------------------------------------------------------------- OME-Zarr
+_UNIT_UM = {"micrometer": 1.0, "micron": 1.0, "µm": 1.0, "μm": 1.0, "um": 1.0, "nanometer": 1e-3, "nm": 1e-3,
+            "millimeter": 1e3, "mm": 1e3, "centimeter": 1e4, "cm": 1e4, "meter": 1e6, "m": 1e6, "angstrom": 1e-4}
+
+
+def _ngff_attrs(group) -> dict:
+    """OME-NGFF metadata: under "ome" in 0.5 (Zarr v3 format), top level in 0.4 (Zarr v2 format)."""
+    a = dict(group.attrs)
+    return a["ome"] if isinstance(a.get("ome"), dict) else a
+
+
+def _ngff_scale(transforms):
+    s = None
+    for t in transforms or []:
+        if isinstance(t, dict) and t.get("type") == "scale" and t.get("scale") is not None:
+            v = np.asarray(t["scale"], float)
+            s = v if s is None else s * v
+    return s
+
+
+def _ome_xml_channel_names(xml: str, series: int) -> list[str] | None:
+    images = re.findall(r"<(?:\w+:)?Image\b.*?</(?:\w+:)?Image>", xml, re.S)
+    if series < len(images):
+        return re.findall(r"<(?:\w+:)?Channel\b[^>]*?\bName=\"([^\"]*)\"", images[series]) or None
+    return None
+
+
+def _is_bioformats2raw(group) -> bool:
+    a = dict(group.attrs)
+    return "bioformats2raw.layout" in a or "bioformats2raw.layout" in _ngff_attrs(group)
+
+
+class ZarrImage(_Image):
+    """OME-Zarr (OME-NGFF 0.4 or 0.5, read with zarr-python >= 3). Every multiscale level is a
+    pyramid level. A bioformats2raw collection opens its series 0; give <collection>/<n> for
+    another series."""
+
+    def __init__(self, path, pixel_size_um: float | None = None):
+        import zarr
+
+        p = Path(path)
+        g = zarr.open_group(str(p), mode="r")
+        if _is_bioformats2raw(g):
+            p = p / "0"
+            g = zarr.open_group(str(p), mode="r")
+        self.path = str(p)
+        meta = _ngff_attrs(g)
+        ms = meta.get("multiscales")
+        if not ms:
+            raise ValueError(f"{path}: no OME-NGFF multiscales metadata")
+        m = ms[0]
+        self._arrays = [g[d["path"]] for d in m["datasets"]]
+        a0 = self._arrays[0]
+        axes = m.get("axes") or ["t", "c", "z", "y", "x"][-a0.ndim:]
+        self.axis_names = [str(a["name"] if isinstance(a, dict) else a).lower() for a in axes]
+        if len(self.axis_names) != a0.ndim or "x" not in self.axis_names or "y" not in self.axis_names:
+            raise ValueError(f"{path}: axes {self.axis_names} do not fit the array of shape {a0.shape}")
+        types = [a.get("type") if isinstance(a, dict) else None for a in axes]
+        self.caxis = next((i for i, (n, t) in enumerate(zip(self.axis_names, types)) if t == "channel" or n == "c"), None)
+        for i, (n, k) in enumerate(zip(self.axis_names, a0.shape)):
+            if n not in ("x", "y") and i != self.caxis and k != 1:
+                raise ValueError(f"{path}: axis {n} has size {k}; only 2-D multichannel images are supported")
+        shape = dict(zip(self.axis_names, a0.shape))
+        self.height, self.width = shape["y"], shape["x"]
+        self.n_channels = a0.shape[self.caxis] if self.caxis is not None else 1
+        self.dtype = a0.dtype
+        xi = self.axis_names.index("x")
+        self.levels = [(self.width / a.shape[xi], i) for i, a in enumerate(self._arrays)]
+        # pixel size: scale of the full-resolution level (times a multiscale-wide scale) on x
+        s0, sg = _ngff_scale(m["datasets"][0].get("coordinateTransformations")), _ngff_scale(m.get("coordinateTransformations"))
+        sx = (s0[xi] if s0 is not None else 1.0) * (sg[xi] if sg is not None else 1.0)
+        unit = axes[xi].get("unit") if isinstance(axes[xi], dict) else None
+        px = None
+        if unit:
+            f = _UNIT_UM.get(str(unit).lower())
+            if f is None:
+                log.warning("%s: unknown unit %r of axis x", path, unit)
+            else:
+                px = float(sx) * f
+        elif sx != 1.0:
+            log.info("%s: axis x has no unit; reading its scale %g as µm", path, sx)
+            px = float(sx)
+        self.pixel_size_um = float(pixel_size_um or px or 0) or None
+        # channel names: omero labels, else the OME-XML of a bioformats2raw collection
+        names = None
+        om = meta.get("omero") or {}
+        labels = [c.get("label") for c in om.get("channels") or [] if isinstance(c, dict)]
+        if labels and len(labels) == self.n_channels and all(labels):
+            names = [str(x) for x in labels]
+        else:
+            xml = p.parent / "OME" / "METADATA.ome.xml"
+            if p.name.isdigit() and xml.exists():
+                names = _ome_xml_channel_names(xml.read_text(encoding="utf-8", errors="replace"), int(p.name))
+        if not names or len(names) != self.n_channels:
+            names = [f"ch{i}" for i in range(self.n_channels)]
+        self.channel_names = _dedupe(names)
+
+    def _read_level(self, c: int, level: int, box):
+        x0, y0, x1, y1 = box
+        idx = tuple(slice(y0, y1) if n == "y" else slice(x0, x1) if n == "x" else c if i == self.caxis else 0
+                    for i, n in enumerate(self.axis_names))
+        return np.asarray(self._arrays[level][idx])
+
+
+def is_zarr_path(path) -> bool:
+    p = Path(path)
+    return p.is_dir() or any(part.lower().endswith(".zarr") for part in p.parts)
+
+
+def image_label(path) -> str:
+    """Display name of an image: the file name; slide.ome.zarr for an OME-Zarr image or a
+    bioformats2raw collection; slide.ome.zarr/1 for one of its series."""
+    p = Path(path)
+    if p.name.isdigit() and is_zarr_path(p.parent) and (p.parent / "OME").is_dir():
+        return f"{p.parent.name}/{p.name}"
+    return p.name
+
+
+def image_stem(path) -> str:
+    """File-name stem for outputs: slide for slide.ome.tif / slide.ome.zarr, slide_1 for series 1."""
+    lab = image_label(path)
+    if "/" in lab:
+        root, s = lab.split("/", 1)
+        return re.sub(r"\.(ome\.)?zarr$", "", root, flags=re.I) + ("" if s == "0" else f"_{s}")
+    return lab.split(".")[0]
 
 
 def area_resize(a: np.ndarray, out_shape) -> np.ndarray:
@@ -195,8 +354,12 @@ def auto_range(st: dict) -> tuple[float, float]:
     return float(lo), float(hi)
 
 
-def open_image(path, pixel_size_um=None) -> OmeImage:
+def open_image(path, pixel_size_um=None) -> _Image:
+    """TIFF (OME-TIFF, .qptiff) or OME-Zarr (a folder: an image, a bioformats2raw collection or
+    one of its series)."""
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(path)
-    return OmeImage(p, pixel_size_um)
+    if p.is_dir():
+        return ZarrImage(p, pixel_size_um)
+    return TiffImage(p, pixel_size_um)

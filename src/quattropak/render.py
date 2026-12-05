@@ -19,7 +19,7 @@ from . import __version__
 from .cells import (Mask, categories, cell_colors, cmap_lut, default_palette, draw_cells, hex_rgb, load_tables,
                     lut_for, marker_range, resize_labels, xy_columns)
 from .geometry import View, polygon_mask, polygon_rings
-from .image import open_image
+from .image import image_label, open_image
 from .layout import PT_MM, arrow_points, fmt, layout, nice_length, scalebar_geom, um_text
 from .spec import arrow_legend, figure_base, normalize, resolve_path, singles_list, suppl_path
 
@@ -518,7 +518,7 @@ def methods_text(p: Prepared, sb_main, sb_inset) -> str:
     s = p.spec
     px = p.img.pixel_size_um
     x0, y0, x1, y1 = p.bbox
-    lines = [f"Figure rendered with quattropak {__version__} from {Path(s['image']['path']).name} "
+    lines = [f"Figure rendered with quattropak {__version__} from {image_label(s['image']['path'])} "
              f"({px:g} µm/pixel).",
              f"Region: {s['region'].get('name') or s['region']['type']}, {(x1 - x0) * px:.0f} x {(y1 - y0) * px:.0f} µm "
              f"(pixels x {x0}-{x1}, y {y0}-{y1})" + (f", rotated {s['view']['rotate']}°" if s['view']['rotate'] else "")
