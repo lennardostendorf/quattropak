@@ -27,6 +27,7 @@ function recCtx(canvas) {
       if (k === "createImageData") return (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
       if (k === "putImageData") return (im) => { canvas._image = im; };
       if (k === "fillText") return (s) => calls.text.push(String(s));
+      if (k === "measureText") return (s) => ({ width: String(s).length * 0.6 });
       if (k === "drawImage") return () => { calls.images++; };
       if (k in t) return t[k];
       return () => {};
@@ -91,6 +92,8 @@ const scen = [
   ["singles below 2 cols, grey", (s) => { s.panels.singles = "below"; s.panels.singles_columns = 2; s.panels.singles_color = "gray"; }],
   ["labels left, black page", (s) => { s.labels.position = "left"; s.style.background = "black"; s.style.side_fill = "none"; }],
   ["labels overlay, outline", (s) => { s.labels.position = "overlay"; s.region.outline = true; }],
+  ["names bottom right, bold, singles below", (s) => { s.labels.position = "bottom-right"; s.labels.bold = true; s.panels.singles = "below"; }],
+  ["names top right without block", (s) => { s.labels.position = "top-right"; s.labels.box = false; s.panels.singles = "right"; }],
   ["inset side 180", (s) => { s.view.rotate = 180; s.inset.placement = "side"; }],
   ["inset corner 270 redrawn", (s) => { s.view.rotate = 270; s.inset.placement = "bottom-left"; s.inset.bbox_px = [40, 50, 90, 140]; }],
   ["no inset, no scalebar text", (s) => { s.inset = null; s.scalebar.text = false; s.scalebar.singles = true; s.panels.singles = "right"; }],
@@ -118,14 +121,18 @@ const scen = [
 for (const [name, f] of scen) {
   try {
     spec = clone(BASE);
-    if (!spec.cells) spec.cells = merge(M.defaults.cells_defaults, {});
+    if (!spec.cells) spec.cells = merge(M.defaults.cells_defaults, M.cells_init);
     f(spec);
     await drawAll();
     if (!lastLay) throw new Error("no layout");
   } catch (e) { out.errors.push(name + ": " + (e.stack || e)); }
 }
 // 3. column preparation in the UI: palette and marker range
-spec = clone(BASE); spec.cells.color_by = "cluster"; spec.cells.column = "cluster"; prepareColumn();
+// cells start switched off; "show cells" turns them on with the files given to compose
+out.cellsStart = BASE.cells; spec = clone(BASE); cellsStash = cellsInit();
+$("cellsOn").onchange({ target: { checked: true } });
+out.cellsOn = clone(spec.cells);
+spec.cells.color_by = "cluster"; spec.cells.column = "cluster"; prepareColumn();
 await new Promise((r) => setTimeout(r, 100));
 out.palette = spec.cells.palette;
 spec.cells.palette.other = ""; spec.cells.legend = true;
@@ -227,6 +234,10 @@ def test_composer_runs(data, tmp_path):
     r = json.loads(res.stdout.strip().splitlines()[-1])
     assert r["errors"] == [], "\n".join(r["errors"])
     assert r["cym"] == ["#00ffff", "#ffff00"] and r["rgb"] == ["#ff0000", "#00ff00"]  # two channels shown
+    # cells start switched off; "show cells" switches them on with the mask and table given to compose
+    assert r["cellsStart"] is None and man["spec"].get("cells") is None
+    assert r["cellsOn"]["mask"]["path"] == "labels.tif" and r["cellsOn"]["tables"] == ["cells.csv"]
+    assert r["cellsOn"]["style"] == man["defaults"]["cells_defaults"]["style"]
     assert "__LOGO_SVG__" not in html and "Quattropak</title>" in html
     # a click in the middle of a single panel of the inset adds an arrow at the inset's centre
     assert r["nSingles"] == 3  # DAPI, CD3 and the grey Ki67
@@ -274,6 +285,7 @@ def test_composer_runs(data, tmp_path):
     df = load_tables(["cells.csv"])
     assert set(r["palette"]) == set(df["cluster"].unique())
     s = json.loads(json.dumps(man["spec"]))
+    s["cells"] = dict(man["cells_init"])
     s["cells"].update({"color_by": "cluster", "column": "cluster", "palette": {**r["palette"], "other": ""}, "legend": True})
     s = normalize(s)
     mask = Mask("labels.tif", (300, 400))

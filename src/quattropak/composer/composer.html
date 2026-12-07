@@ -68,6 +68,8 @@ body:not(.basic) .basiconly{display:none}
 .advsw:has(input:checked){background:var(--acc2);border-color:var(--acc)}
 #advNote{font-size:12px;color:var(--muted);background:var(--acc2);border-radius:6px;padding:5px 8px;margin-bottom:8px}
 #advNote:empty{display:none}
+#nameRow{margin:0 0 8px;padding:0 2px}
+#nameRow input{flex:1;min-width:0;font-weight:600}
 .dis{opacity:.45;pointer-events:none}
 </style>
 </head>
@@ -110,6 +112,7 @@ body:not(.basic) .basiconly{display:none}
   <aside id="right">
     <label class="advsw" title="Show all settings: grey and grey-only panels, panels of the inset, arrows, cells, rotation, fonts …"><input type="checkbox" id="advOn">Advanced settings</label>
     <div id="advNote"></div>
+    <div class="row" id="nameRow"><span class="lbl">file name</span><input type="text" data-k="output.basename" title="name of the figure files and of the saved spec"></div>
     <details open><summary>Layout</summary>
       <div class="row adv"><span class="lbl">main image</span><select data-k="panels.main" data-json="1" title="hide it for a figure of single-channel panels only"><option value="true">shown</option><option value="false">hidden: single panels only</option></select></div>
       <div class="row"><span class="lbl">single channels</span><select data-k="panels.singles" id="singlesWhere"><option value="none">none</option><option value="right">right of the image</option><option value="below">below</option></select></div>
@@ -118,8 +121,9 @@ body:not(.basic) .basiconly{display:none}
       <div class="row"><span class="lbl">columns</span><input type="number" data-k="panels.singles_columns" min="0" step="1" title="0 = automatic"> <span class="small">0 = auto</span></div>
       <div class="row"><span class="lbl">names</span><label><input type="checkbox" data-k="panels.singles_names">on each panel</label></div>
       <div class="row adv"><span class="lbl">colour</span><select data-k="panels.singles_color"><option value="channel">channel colour</option><option value="gray">grey</option></select></div>
-      <div class="row"><span class="lbl">channel names</span><select data-k="labels.position"><option value="right">right side</option><option value="left">left side</option><option value="overlay">on the image</option><option value="none">none</option></select>
+      <div class="row"><span class="lbl">channel names</span><select data-k="labels.position"><optgroup label="on the image"><option value="top-left">top left</option><option value="top-right">top right</option><option value="bottom-left">bottom left</option><option value="bottom-right">bottom right</option></optgroup><optgroup label="in a column beside it"><option value="right">right side</option><option value="left">left side</option></optgroup><option value="none">none</option></select>
         <label title="channel names in bold, beside the image and on the single panels"><input type="checkbox" data-k="labels.bold">bold</label></div>
+      <div class="row adv"><span class="lbl">name block</span><label title="a black block behind the channel names on the image and on the single panels"><input type="checkbox" data-k="labels.box">black, behind the names</label></div>
       <div class="row adv"><span class="lbl">name column</span><select data-k="style.side_fill"><option value="black">black</option><option value="white">white</option><option value="none">page colour</option></select></div>
       <div class="row adv"><span class="lbl">page / gaps</span><select data-k="style.background"><option value="white">white</option><option value="black">black</option></select>
         <input type="number" data-k="style.gap_mm" min="0" step="0.25" title="gap between panels, mm" style="width:58px"><span class="small">mm</span></div>
@@ -181,7 +185,6 @@ body:not(.basic) .basiconly{display:none}
         <button class="mini" data-w="85">85</button><button class="mini" data-w="120">120</button><button class="mini" data-w="180">180</button></div>
       <div class="row"><span class="lbl">resolution</span><input type="number" data-k="output.dpi" min="72" step="50" style="width:66px"><span class="small">dpi</span></div>
       <div class="row"><span class="lbl">formats</span><label><input type="checkbox" data-fmt="pdf">PDF</label><label><input type="checkbox" data-fmt="svg">SVG</label><label><input type="checkbox" data-fmt="png">PNG</label><label><input type="checkbox" data-fmt="tiff">TIFF</label></div>
-      <div class="row"><span class="lbl">file name</span><input type="text" data-k="output.basename" style="width:140px"></div>
     </details>
   </aside>
 </div>
@@ -220,6 +223,7 @@ function withDefaults(s) {
   s.cells = s.cells ? merge(D.cells_defaults, s.cells) : null;
   s.arrows = s.arrows ? merge(D.arrows_defaults, s.arrows) : null;
   if (s.arrows) for (const it of s.arrows.items) { if (it.group == null) it.group = 0; if (it.angle == null) it.angle = s.arrows.angle; }
+  if (s.labels.position === "overlay") s.labels.position = "top-left";   // before 0.7.0b2
   s.channels = s.channels || [];
   s.extra_channels = s.extra_channels || [];
   for (const c of s.channels.concat(s.extra_channels)) { if (c.label == null) c.label = c.name; if (c.gamma == null) c.gamma = 1; }
@@ -227,8 +231,9 @@ function withDefaults(s) {
 }
 const BASE = withDefaults(M.spec);
 let spec = clone(BASE);
-// cells: remember the full settings while they are switched off
-let cellsStash = spec.cells ? clone(spec.cells) : null;
+// cells: remember the full settings while they are switched off; they start off (M.cells_init holds the files)
+const cellsInit = () => spec.cells ? clone(spec.cells) : M.cells_init ? merge(M.defaults.cells_defaults, M.cells_init) : null;
+let cellsStash = cellsInit();
 
 // ------------------------------------------------------------------ data
 function b64(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
@@ -280,6 +285,25 @@ function singlesGrid(n, where, cols) {
   else c = n <= 6 ? n : Math.ceil(n / 2);
   return [c, Math.ceil(n / c)];
 }
+const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"];
+function labelCorner(s) {   // as layout.label_corner
+  const pos = s.labels.position;
+  return pos === "overlay" ? "top-left" : CORNERS.includes(pos) ? pos : null;
+}
+function nameBlock(rect, texts, corner, box, fmm, bold) {   // as layout.name_block
+  const [x, y, w, h] = rect, lh = LINE * fmm, n = texts.length;
+  if (!n) return [[], "left", null];
+  const p = box ? 0.45 * fmm : 0, m = box ? 0 : 0.8 * fmm;
+  const tw = Math.max(...texts.map(t => (bold ? BOLD_W : 1) * textW(t, fmm)));
+  const bw = tw + 2 * p, bh = (n - 1) * lh + 0.8 * fmm + 2 * p;
+  const left = corner.endsWith("left"), top = corner.startsWith("top");
+  const bx = left ? x + m : x + w - m - bw, by = top ? y + m : y + h - m - bh, ax = left ? bx + p : bx + bw - p;
+  return [texts.map((t, i) => [ax, by + p + i * lh]), left ? "left" : "right", box ? [bx, by, bw, bh] : null];
+}
+function blockRect(est, measuredW, align, fmm) {   // as layout.block_rect
+  const [bx, by, bw, bh] = est, w = measuredW + 2 * 0.45 * fmm;
+  return align === "left" ? [bx, by, w, bh] : [bx + bw - w, by, w, bh];
+}
 function layout(s, info) {
   const st = s.style, W = +s.output.width_mm, g = +st.gap_mm, fmm = +st.font_size_pt * PT_MM, lh = LINE * fmm;
   const a = info.aspect, pad = 0.6 * fmm, labelsPos = s.labels.position, labels = info.labels || [], legend = info.legend;
@@ -308,7 +332,7 @@ function layout(s, info) {
   cst += (nItems - 1) * g;
   const Hm = (W - cst) / k;
   if (Hm <= 1) throw new Error("the figure width is too small for this layout");
-  const out = { W, font_mm: fmm, line_mm: lh, gap: g, main: null, inset: null, cells: null, side: null, singles: [], labels: [], legend: null, arrow_legend: [] };
+  const out = { W, font_mm: fmm, line_mm: lh, gap: g, main: null, inset: null, cells: null, side: null, singles: [], labels: [], labels_align: "left", label_box: null, legend: null, arrow_legend: [] };
   let x = 0;
   const put = w => { const r = [x, 0, w, Hm]; x += w + g; return r; };
   if (hasSide && sideWhere === "left") out.side = put(S);
@@ -335,7 +359,8 @@ function layout(s, info) {
     const iy = pos.startsWith("top") ? my + m : my + mh - m - ih;
     out.inset = [ix, iy, iw, ih];
   }
-  if (labelsPos === "overlay") labels.forEach((t, i) => out.labels.push([mx + m, my + m + i * lh]));
+  const corner = labelCorner(s);
+  if (corner) [out.labels, out.labels_align, out.label_box] = nameBlock(out.main, labels, corner, s.labels.box !== false, fmm, !!s.labels.bold);
   let y = pad;
   if (hasSide) {
     const sx = out.side[0] + pad;
@@ -367,7 +392,7 @@ function layout(s, info) {
   return out;
 }
 function facets(s, info, W, g, fmm, lh, aS, arrows, ga, pad) {   // as layout._facets
-  const out = { W, font_mm: fmm, line_mm: lh, gap: g, main: null, inset: null, cells: null, side: null, singles: [], labels: [], legend: null, arrow_legend: [] };
+  const out = { W, font_mm: fmm, line_mm: lh, gap: g, main: null, inset: null, cells: null, side: null, singles: [], labels: [], labels_align: "left", label_box: null, legend: null, arrow_legend: [] };
   const n = info.singles || 0;
   if (n <= 0) throw new Error("there are no single-channel panels to show");
   const [c, r] = singlesGrid(n, "below", s.panels.singles_columns);
@@ -675,7 +700,17 @@ async function drawAll() {
   const fmm = lay.font_mm;
   const font = `${fmm}px "${st.font}", Arial, Helvetica, sans-serif`;
   const text = (x, y, t, col, align = "left", base = "top", bold = false) => { ctx.font = (bold ? "bold " : "") + font; ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(t, x, y); };
-  const nameBold = !!s.labels.bold;   // channel names
+  const nameBold = !!s.labels.bold, nameBox = s.labels.box !== false, nameCorner = labelCorner(s) || "top-left";   // channel names
+  const names = (anchors, align, box, texts, cols) => {   // on a black block fitted to the measured text
+    if (box && texts.length) {
+      ctx.font = (nameBold ? "bold " : "") + font;
+      ctx.fillStyle = "#000000"; ctx.fillRect(...blockRect(box, Math.max(...texts.map(t => ctx.measureText(t).width)), align, fmm));
+    }
+    // glyph tops at y, as matplotlib's va="top" (the canvas "top" baseline is the em box, a little higher)
+    ctx.font = (nameBold ? "bold " : "") + font; ctx.textBaseline = "alphabetic";   // the ascent is measured from the baseline set
+    const asc = ctx.measureText("lp").actualBoundingBoxAscent || 0.716 * fmm;
+    anchors.forEach(([x, y], i) => text(x, y + asc, texts[i], cols[i], align, "alphabetic", nameBold));
+  };
   const line = (xs, ys, col, lwPt) => { ctx.strokeStyle = col; ctx.lineWidth = lwPt * PT_MM; ctx.lineJoin = "miter"; ctx.lineCap = "butt"; ctx.beginPath(); xs.forEach((x, i) => i ? ctx.lineTo(x, ys[i]) : ctx.moveTo(x, ys[i])); ctx.stroke(); };
   const image = (rect, cv) => { const [x, y, w, h] = rect; ctx.imageSmoothingEnabled = cv.width > w * k * dpr; ctx.imageSmoothingQuality = "high"; ctx.drawImage(cv, x, y, w, h); };
   const toMM = (rect, v, u, vv) => [rect[0] + u / v.vw * rect[2], rect[1] + vv / v.vh * rect[3]];
@@ -807,7 +842,7 @@ async function drawAll() {
     if (sIn) v = viewArray(singleRGB(inPlanes([ch])[0], ch, iw * ih, ipm, gray), iw, ih, 3, s.view.rotate, s.view.flip);
     else v = viewArray(singleRGB(cache["ch:" + chIndex(ch.name)], ch, n, pm, gray), PW, PH, 3, s.view.rotate, s.view.flip);
     image(rect, toCanvas(v.a, v.w, v.h));
-    if (s.panels.singles_names) text(rect[0] + 0.8 * fmm, rect[1] + 0.8 * fmm, ch.label, gray ? "#ffffff" : ch.color, "left", "top", nameBold);
+    if (s.panels.singles_names) names(...nameBlock(rect, [ch.label], nameCorner, nameBox, fmm, nameBold), [ch.label], [gray ? "#ffffff" : ch.color]);
     if (sbWhere === true || (sbWhere === "first" && i === 0)) { const L = scalebar(rect, sv, sbLen); if (i === 0) sbSingles = L; }
     if (A && A.singles) arrows(rect, sIn ? ib : M.bbox, sv);
     hits.unshift({ rect, bbox: sIn ? ib : M.bbox, view: sv });
@@ -816,7 +851,7 @@ async function drawAll() {
   if (lay.side && st.side_fill !== "none") {
     ctx.fillStyle = sideBg; ctx.fillRect(...lay.side);
   }
-  lay.labels.forEach(([x, y], i) => text(x, y, chans[i].label, chans[i].color, "left", "top", nameBold));
+  names(lay.labels, lay.labels_align, lay.label_box, chans.map(ch => ch.label), chans.map(ch => ch.color));
   if (lay.legend && legend) {
     const lg = lay.legend;
     text(lg.title[0], lg.title[1], legend.title, fg);
@@ -853,11 +888,15 @@ async function drawAll() {
   si += scalebarInfo(lay.main ? sbMain : null, lay.main ? sbInset : null, sbSingles);
   $("sizeinfo").innerHTML = si;
   const lum = h => { const [r, g, b] = hexRgb(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-  if (sideBg === "#ffffff" && s.labels.position !== "overlay" && s.labels.position !== "none") {
+  if (sideBg === "#ffffff" && (s.labels.position === "left" || s.labels.position === "right")) {
     const bad = chans.filter(ch => lum(ch.color) > 0.7).map(ch => ch.label);
     if (bad.length) warnings.push(`Hard to read on white: ${bad.join(", ")}. Use a black name column or darker colours.`);
   }
   if (c && c.color_by !== "none" && !cellCol(c.column)) warnings.push("Choose a column to colour the cells by.");
+  const nc = labelCorner(s), onImage = nc && lay.main && chans.length;
+  if (s.scalebar.show && (onImage || (lay.singles.length && s.panels.singles_names)) && nameCorner === s.scalebar.position)
+    warnings.push(`The channel names and the scale bar share the ${nameCorner.replace("-", " ")} corner: move one of them.`);
+  if (onImage && s.inset && s.inset.placement === nc) warnings.push(`The channel names and the inset share the ${nc.replace("-", " ")} corner: move one of them.`);
   if (A && s.inset && !arrowsOnMain) {
     const out = A.items.filter(it => it.x < ib[0] || it.x > ib[2] || it.y < ib[1] || it.y > ib[3]).length;
     if (out) warnings.push(`${out} arrow${out > 1 ? "s lie" : " lies"} outside the inset and ${out > 1 ? "are" : "is"} not shown: tick <i>on the whole image</i> under Arrows, or shift-click to remove.`);
@@ -1192,7 +1231,7 @@ function syncControls() {
 }
 $("cmapSel").innerHTML = Object.keys(M.cmaps).map(n => `<option>${n}</option>`).join("");
 $("cellsOn").onchange = e => {
-  if (e.target.checked) spec.cells = cellsStash ? clone(cellsStash) : merge(M.defaults.cells_defaults, BASE.cells || {});
+  if (e.target.checked) spec.cells = cellsStash ? clone(cellsStash) : merge(M.defaults.cells_defaults, BASE.cells || M.cells_init || {});
   else { cellsStash = clone(spec.cells); spec.cells = null; }
   changed();
 };
@@ -1248,6 +1287,7 @@ function advancedInUse(s) {   // advanced settings that change the figure, named
   if (!s.panels.singles_merged) out.push("no panels for the coloured channels");
   if (s.arrows && s.arrows.items.length) out.push(`${s.arrows.items.length} arrow${s.arrows.items.length > 1 ? "s" : ""}`);
   if (s.cells) out.push("cells");
+  if (s.labels.box === false) out.push("no block behind the names");
   if (+s.view.rotate || s.view.flip) out.push("rotation / mirroring");
   if (s.region.outline || (s.region.type === "polygon" && !s.region.blank_outside)) out.push("region options");
   if (s.scalebar.singles !== false) out.push("scale bar on single panels");
@@ -1275,7 +1315,7 @@ function cleanSpec() {
 function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
 $("bSave").onclick = () => download((spec.output.basename || "figure") + ".json", new Blob([JSON.stringify(cleanSpec(), null, 1) + "\n"], { type: "application/json" }));
 $("bPng").onclick = () => fig.toBlob(b => download((spec.output.basename || "figure") + "_preview.png", b));
-$("bReset").onclick = () => { if (confirm("Discard your changes and go back to the composer's starting settings?")) { spec = clone(BASE); cellsStash = spec.cells ? clone(spec.cells) : null; changed(true); } };
+$("bReset").onclick = () => { if (confirm("Discard your changes and go back to the composer's starting settings?")) { spec = clone(BASE); cellsStash = cellsInit(); changed(true); } };
 $("bLoad").onclick = () => $("fLoad").click();
 $("fLoad").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
