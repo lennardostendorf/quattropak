@@ -8,13 +8,16 @@ panels across the full width, with the arrow legend (if any) in a column beside 
 Top row, left to right: [side column if left] main [inset if beside] [cells panel if separate]
 [side column if right] [single-channel grid if right]. All panels in the top row share one
 height, chosen so the row fills the figure width. Single-channel panels "below" form a grid
-under the top row across the full width. The side column holds the channel names and the
+under the top row across the full width. Channel names sit in a corner of the main image (on a
+black block unless labels.box is false) or in the side column. The side column holds them and the
 cell legend (categories or colour bar), then the arrow legend. Single-channel panels show the
 main view or the inset (`info["singles_aspect"]`).
 """
 from __future__ import annotations
 
 import math
+
+from .spec import CORNERS
 
 PT_MM = 25.4 / 72.0
 CHAR_W = 0.58   # average glyph width in em; the same estimate is used in the browser
@@ -63,6 +66,42 @@ def singles_grid(n: int, where: str, cols: int = 0):
     return c, math.ceil(n / c)
 
 
+def label_corner(spec: dict) -> str | None:
+    """The corner of the image that holds the channel names, None for a side column or none.
+    "overlay" (before 0.7.0b2) is the top-left corner."""
+    pos = spec["labels"]["position"]
+    return "top-left" if pos == "overlay" else pos if pos in CORNERS else None
+
+
+def name_block(rect, texts, corner: str, box: bool, font_mm: float, bold: bool = False):
+    """Names stacked in a corner of a panel [x, y, w, h]: text anchors [x, y] (top of each line;
+    x is the left end, or the right end in a right corner), the alignment, and the rectangle of
+    the block behind them (None without a block). A block sits flush in the corner; its width is
+    estimated here, the renderers fit it to the measured text and keep its corner side fixed."""
+    x, y, w, h = rect
+    lh = LINE * font_mm
+    n = len(texts)
+    if not n:
+        return [], "left", None
+    p = 0.45 * font_mm if box else 0.0
+    m = 0.0 if box else 0.8 * font_mm
+    tw = max((BOLD_W if bold else 1.0) * text_w(t, font_mm) for t in texts)
+    bw, bh = tw + 2 * p, (n - 1) * lh + 0.8 * font_mm + 2 * p   # 0.8 em: caps and short descenders
+    left, top = corner.endswith("left"), corner.startswith("top")
+    bx = x + m if left else x + w - m - bw
+    by = y + m if top else y + h - m - bh
+    ax = bx + p if left else bx + bw - p
+    anchors = [[ax, by + p + i * lh] for i in range(n)]
+    return anchors, ("left" if left else "right"), ([bx, by, bw, bh] if box else None)
+
+
+def block_rect(est, measured_w: float, align: str, font_mm: float):
+    """The block of name_block fitted to the widest measured text, its corner side kept."""
+    bx, by, bw, bh = est
+    w = measured_w + 2 * 0.45 * font_mm
+    return [bx, by, w, bh] if align == "left" else [bx + bw - w, by, w, bh]
+
+
 def layout(spec: dict, info: dict) -> dict:
     """info: aspect (h/w of the main view), inset_aspect, labels (texts of the shown channels),
     singles (number of single-channel panels), singles_aspect (h/w of their view, default
@@ -76,6 +115,7 @@ def layout(spec: dict, info: dict) -> dict:
     a = float(info["aspect"])
     pad = 0.6 * fmm
     labels_pos = spec["labels"]["position"]
+    corner = label_corner(spec)
     labels = list(info.get("labels") or [])
     legend = info.get("legend")
     inset = spec.get("inset")
@@ -127,7 +167,8 @@ def layout(spec: dict, info: dict) -> dict:
         raise ValueError(f"output.width_mm = {W:g} is too small for this layout")
 
     out = {"W": W, "font_mm": fmm, "line_mm": lh, "gap": g, "main": None, "inset": None, "cells": None,
-           "side": None, "singles": [], "labels": [], "legend": None, "arrow_legend": []}
+           "side": None, "singles": [], "labels": [], "labels_align": "left", "label_box": None, "legend": None,
+           "arrow_legend": []}
     if not spec["panels"].get("main", True):
         return _facets(spec, info, out, a_s, arrows, ga, pad)
     x = 0.0
@@ -176,10 +217,10 @@ def layout(spec: dict, info: dict) -> dict:
         iy = my + m if pos.startswith("top") else my + mh - m - ih
         out["inset"] = [ix, iy, iw, ih]
 
-    # text: channel names (side column or overlay), then the legend
-    if labels_pos == "overlay":
-        for i, t in enumerate(labels):
-            out["labels"].append([mx + m, my + m + i * lh])
+    # text: channel names (in a corner of the image or in the side column), then the legend
+    if corner:
+        out["labels"], out["labels_align"], out["label_box"] = name_block(
+            out["main"], labels, corner, bool(spec["labels"].get("box", True)), fmm, bool(spec["labels"].get("bold")))
     y = pad
     if has_side:
         sx = out["side"][0] + pad

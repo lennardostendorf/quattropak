@@ -23,7 +23,7 @@ DEFAULTS = {
     "view": {"rotate": 0, "flip": False},
     "panels": {"main": True, "singles": "none", "singles_columns": 0, "singles_color": "channel", "singles_names": True,
                "singles_view": "main", "singles_merged": True},
-    "labels": {"position": "right", "bold": False},
+    "labels": {"position": "top-left", "bold": False, "box": True},
     "scalebar": {"show": True, "length_um": 0, "position": "bottom-right", "color": "#ffffff", "thickness_pt": 2.0,
                  "text": True, "singles": False},
     "inset": None,
@@ -47,8 +47,8 @@ SINGLES = ("none", "right", "below")
 SINGLES_VIEW = ("main", "inset")
 ARROW_SHAPES = ("head", "arrow")
 ARROW_COLORS = ("#ffffff", "#ffb000", "#56b4e9", "#ff6ec7", "#00e0a0", "#ff5a36")
-LABELS = ("right", "left", "overlay", "none")
 CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
+LABELS = (*CORNERS, "right", "left", "none")   # a corner of the image, a side column, none
 COLOR_BY = ("none", "cluster", "marker")
 STYLES = ("fill", "outline", "dots")
 CMAPS = ("viridis", "magma", "inferno", "plasma", "cividis", "turbo", "gray")
@@ -132,10 +132,13 @@ def normalize(spec: dict) -> dict:
         raise ValueError("scalebar.singles must be true, false or \"first\"")
     if s["panels"]["singles"] not in SINGLES:
         raise ValueError(f"panels.singles must be one of {SINGLES}")
+    if s["labels"]["position"] == "overlay":   # before 0.7.0b2: names on the image, top left
+        s["labels"]["position"] = "top-left"
     if s["labels"]["position"] not in LABELS:
         raise ValueError(f"labels.position must be one of {LABELS}")
-    if not isinstance(s["labels"]["bold"], bool):
-        raise ValueError("labels.bold must be true or false")
+    for k in ("bold", "box"):
+        if not isinstance(s["labels"][k], bool):
+            raise ValueError(f"labels.{k} must be true or false")
     if s["scalebar"]["position"] not in CORNERS:
         raise ValueError(f"scalebar.position must be one of {CORNERS}")
     if s["style"]["background"] not in ("black", "white"):

@@ -224,10 +224,10 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
             if mask is None:
                 cells_spec["style"] = "dots"
 
+    # cells start switched off: the composer's "show cells" switch turns them on with these files
+    cells_init = cells_spec if cells_spec is not None and not (spec or {}).get("cells") else None
     if spec is None:
-        spec = initial_spec(img, image_path, region, channels, inset, cells_spec, stats)
-    if cells_spec is not None and not spec.get("cells"):
-        spec["cells"] = cells_spec
+        spec = initial_spec(img, image_path, region, channels, inset, None, stats)
 
     rings = []
     if geom is not None:
@@ -238,7 +238,7 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
         "version": __version__, "created": time.strftime("%Y-%m-%d %H:%M"), "id": rid,
         "image": {"name": image_label(image_path, series), **img.describe()},
         "bbox": bbox, "preview": {"w": pw, "h": ph}, "rings": rings,
-        "stats": stats, "auto": autos, "chunks": chunks, "detail": detail, "cells": cells_meta,
+        "stats": stats, "auto": autos, "chunks": chunks, "detail": detail, "cells": cells_meta, "cells_init": cells_init,
         "cmaps": cmaps, "defaults": DEFAULTS, "arrow_colors": list(ARROW_COLORS), "spec": spec,
     }
     tpl = resources.files("quattropak").joinpath("composer/composer.html").read_text(encoding="utf-8")

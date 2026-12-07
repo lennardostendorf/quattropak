@@ -55,7 +55,7 @@ def test_arrows_on_inset_and_every_single(data, rotate, flip):
     common = dict(inset={"bbox_px": [100, 100, 180, 160], "placement": "side"}, view={"rotate": rotate, "flip": flip},
                   panels={"singles": "below", "singles_view": "inset", "singles_columns": 3},
                   extra_channels=[{"name": "Ki67", "min": 0, "max": 50000}], scalebar={"show": False},
-                  style={"background": "white"},
+                  style={"background": "white"}, labels={"position": "right"},   # same layout with and without legend
                   output={"basename": "a", "width_mm": 120, "dpi": dpi, "formats": ["png"]})
     spec = base_spec(**common, arrows={"items": items, "size_pt": 9, "outline_pt": 0,
                                        "groups": [{"label": "T", "color": RED}, {"label": "B", "color": CYAN}]})

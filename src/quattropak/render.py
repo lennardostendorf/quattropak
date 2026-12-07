@@ -20,7 +20,8 @@ from .cells import (Mask, categories, cell_colors, cmap_lut, default_palette, dr
                     lut_for, marker_range, resize_labels, xy_columns)
 from .geometry import View, polygon_mask, polygon_rings
 from .image import image_label, open_image
-from .layout import PT_MM, arrow_points, fmt, layout, nice_length, scalebar_geom, um_text
+from .layout import (PT_MM, arrow_points, block_rect, fmt, label_corner, layout, name_block, nice_length, scalebar_geom,
+                     um_text)
 from .spec import arrow_legend, figure_base, normalize, resolve_path, singles_list, suppl_path
 
 log = logging.getLogger("quattropak")
@@ -235,9 +236,20 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
         fig.add_artist(Rectangle((fx(x), fy(y + h)), w / W, h / H, transform=fig.transFigure, **kw))
 
     def mm_text(x, y, txt, color, ha="left", va="top", size=None, bold=False):
-        fig.text(fx(x), fy(y), txt, color=color, ha=ha, va=va, fontsize=size or fpt, fontweight="bold" if bold else "normal")
+        return fig.text(fx(x), fy(y), txt, color=color, ha=ha, va=va, fontsize=size or fpt,
+                        fontweight="bold" if bold else "normal")
 
     name_bold = bool(s["labels"].get("bold"))   # channel names
+    name_box = bool(s["labels"].get("box", True))
+    name_corner = label_corner(s) or "top-left"   # singles: the corner of the names on the image, else top left
+
+    def names(anchors, align, box, texts, colors):
+        """Channel names at the anchors of name_block, on a black block fitted to the measured text."""
+        ts = [mm_text(x, y, t, col, ha=align, bold=name_bold) for (x, y), t, col in zip(anchors, texts, colors)]
+        if box and ts:
+            r = fig.canvas.get_renderer()
+            w = max(t.get_window_extent(r).width for t in ts) / fig.dpi * 25.4
+            mm_rect(*block_rect(box, w, align, fmm), facecolor="#000000", edgecolor="none", linewidth=0, zorder=1)
 
     def mm_line(xs, ys, color, lw):
         fig.add_artist(Line2D([fx(x) for x in xs], [fy(y) for y in ys], transform=fig.transFigure, color=color,
@@ -429,8 +441,8 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
             rgb = s_view.array(single(s_planes[i], ch, gray))
             panel(rect, rgb, s_view, f"single_{i + 1:02d}_{_safe(ch['label'])}")
             if s["panels"]["singles_names"]:
-                m = 0.8 * fmm
-                mm_text(rect[0] + m, rect[1] + m, ch["label"], "#ffffff" if gray else ch["color"], bold=name_bold)
+                names(*name_block(rect, [ch["label"]], name_corner, name_box, fmm, name_bold), [ch["label"]],
+                      ["#ffffff" if gray else ch["color"]])
             if sb_where is True or (sb_where == "first" and i == 0):
                 L = scalebar(rect, s_view, s_len)
                 if not show_main and i == 0:
@@ -441,8 +453,7 @@ def render(spec: dict, out_base=None, spec_path=None, root=None, formats=None, p
     # channel names and legend
     if lay["side"] and st["side_fill"] != "none":
         mm_rect(*lay["side"], facecolor=side_bg, edgecolor="none", linewidth=0, zorder=-10)
-    for (x, y), ch in zip(lay["labels"], chans):
-        mm_text(x, y, ch["label"], ch["color"], bold=name_bold)
+    names(lay["labels"], lay["labels_align"], lay["label_box"], [ch["label"] for ch in chans], [ch["color"] for ch in chans])
     lg = lay["legend"]
     if lg:
         L = p.legend
