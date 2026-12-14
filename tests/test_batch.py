@@ -1,0 +1,189 @@
+"""quattropak batch: one template spec rendered for many images and regions."""
+import csv
+import json
+
+import numpy as np
+import pytest
+import tifffile
+
+from conftest import base_spec, make_image
+from quattropak.batch import BatchError, _ref_panel, expand_batch, read_items, render_batch
+from quattropak.cli import main
+from quattropak.render import prepare
+from quattropak.spec import save_spec
+
+
+def template(**over):
+    s = base_spec(output={"basename": "fig", "width_mm": 80, "dpi": 100, "formats": ["png"]}, **over)
+    save_spec(s, "figure.json")
+    return s
+
+
+def um_per_mm(spec):
+    p = prepare(spec)
+    try:
+        w, um = _ref_panel(p, p.lay)
+    finally:
+        p.img.close()
+    return um / w
+
+
+def summary(path):
+    with open(path, newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def test_csv_batch_regions_boxes_and_insets(data):
+    template(inset={"bbox_px": [10, 10, 50, 50]}, arrows={"items": [{"x": 150, "y": 120}]})
+    make_image(data["dir"] / "other.ome.tif", h=200, w=250, px=0.25, seed=3)
+    (data["dir"] / "items.csv").write_text(
+        "name,image,region,inset\n"
+        ",img.ome.tif,regions.geojson#R1,\n"
+        "box,img.ome.tif,\"100,100,200,180\",regions.geojson#zoom\n"
+        "\n"
+        "other,other.ome.tif,full,\"20,20,60,60\"\n")
+    res = render_batch("figure.json", "items.csv")
+    assert [r.name for r in res] == ["img_R1", "box", "other"] and all(r.status == "rendered" for r in res)
+    out = data["dir"] / "figures" / "fig"
+    for n in ("img_R1", "box", "other"):
+        assert (out / f"fig_{n}.png").exists() and (out / "suppl" / f"fig_{n}_legend.txt").exists()
+    specs = {n: json.loads((out / "suppl" / f"fig_{n}.spec.json").read_text()) for n in ("img_R1", "box", "other")}
+    # the look comes from the template, the image-bound parts from the item
+    assert all(s["channels"][1]["max"] == 30000 and s["channels"][1]["gamma"] == 0.8 for s in specs.values())
+    assert specs["img_R1"]["region"]["name"] == "R1" and specs["img_R1"]["inset"] is None
+    assert specs["box"]["region"]["bbox_px"] == [100, 100, 200, 180]
+    assert specs["box"]["inset"]["bbox_px"] == [100, 100, 180, 160] and specs["box"]["inset"]["placement"] == "side"
+    assert specs["other"]["image"]["shape"] == [3, 200, 250] and specs["other"]["image"]["pixel_size_um"] == 0.25
+    assert specs["img_R1"]["arrows"]["items"] and specs["other"]["arrows"] is None   # arrows only on their own image
+    # same scale: the widest region (R1, 180 µm) keeps the template's width, the others are narrower
+    widths = {n: s["output"]["width_mm"] for n, s in specs.items()}
+    assert widths["img_R1"] == 80 and widths["box"] < 80 and widths["other"] < 80
+    scales = [um_per_mm(s) for s in specs.values()]
+    assert max(scales) / min(scales) < 1.001
+    L = {s["scalebar"]["length_um"] for s in specs.values()}
+    assert len(L) == 1 and L.pop() > 0          # one scale bar length for the whole batch
+    rows = summary(out / "fig_batch.csv")
+    assert [r["status"] for r in rows] == ["rendered"] * 3 and rows[1]["region"] == "100,100,200,180"
+    # a rendered item's spec is a normal spec
+    main(["render", str(out / "suppl" / "fig_box.spec.json"), "-o", "again/box.png"])
+    assert (data["dir"] / "again" / "box.png").exists()
+
+
+def test_same_width(data):
+    template()
+    items = [{"image": "img.ome.tif", "region": "regions.geojson#R1"},
+             {"image": "img.ome.tif", "region": "regions.geojson#zoom"}]
+    assert [b.spec["output"]["width_mm"] for b in expand_batch("figure.json", items, same_scale=False)] == [80, 80]
+    b = expand_batch("figure.json", items, width_mm=100)
+    assert b[0].spec["output"]["width_mm"] == 100 and b[1].spec["output"]["width_mm"] < 50
+
+
+def test_regions_cli_keeps_template_cells(data, capsys):
+    template(cells={"mask": {"path": "labels.tif"}, "tables": ["cells.csv"], "color_by": "cluster",
+                    "column": "cluster", "style": "outline"})
+    main(["batch", "figure.json", "--regions", "regions.geojson", "--dry-run"])
+    out = capsys.readouterr().out
+    assert "R1" in out and "zoom" in out and "2 figures checked" in out
+    assert not (data["dir"] / "figures").exists()
+    main(["batch", "figure.json", "--regions", "regions.geojson", "--region-names", "zoom", "--format", "pdf"])
+    s = json.loads((data["dir"] / "figures" / "fig" / "suppl" / "fig_zoom.spec.json").read_text())
+    assert s["cells"]["mask"]["path"] == "labels.tif" and s["cells"]["tables"] == ["cells.csv"]
+    assert (data["dir"] / "figures" / "fig" / "fig_zoom.pdf").exists()
+    assert "Cells: cells coloured by cluster" in (data["dir"] / "figures" / "fig" / "suppl" / "fig_zoom_legend.txt").read_text()
+
+
+def test_all_problems_reported_before_rendering(data):
+    template()
+    tifffile.imwrite("nochan.ome.tif", np.zeros((1, 50, 50), np.uint16), ome=True,
+                     metadata={"axes": "CYX", "Channel": {"Name": ["DAPI"]}, "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
+    (data["dir"] / "items.csv").write_text(
+        "image,region\n"
+        "img.ome.tif,regions.geojson#R1\n"
+        "nochan.ome.tif,full\n"
+        "img.ome.tif,\"500,500,600,600\"\n"
+        "missing.ome.tif,full\n"
+        "img.ome.tif,regions.geojson#nope\n")
+    with pytest.raises(BatchError) as e:
+        render_batch("figure.json", "items.csv")
+    p = e.value.problems
+    assert len(p) == 4
+    assert p[0].startswith("row 3:") and "'CD3'" in p[0]
+    assert p[1].startswith("row 4:") and "outside the image" in p[1]
+    assert p[2].startswith("row 5:") and "missing.ome.tif not found" in p[2]
+    assert p[3].startswith("row 6:") and "nope" in p[3]
+    assert not (data["dir"] / "figures").exists()
+    with pytest.raises(SystemExit, match="5 problems|4 problems"):
+        main(["batch", "figure.json", "items.csv"])
+
+
+def test_bad_tables(data):
+    (data["dir"] / "a.csv").write_text("image,regoin\nimg.ome.tif,full\n")
+    with pytest.raises(ValueError, match="unknown column 'regoin'"):
+        read_items("a.csv")
+    (data["dir"] / "b.csv").write_text("image,region\nimg.ome.tif,10,10,50,50\n")
+    with pytest.raises(ValueError, match="in quotes"):
+        read_items("b.csv")
+    (data["dir"] / "c.tsv").write_text("name\timage\tregion\nx\timg.ome.tif\t10,10,50,50\n")
+    items, where, _ = read_items("c.tsv")
+    assert items == [{"name": "x", "image": "img.ome.tif", "region": "10,10,50,50"}] and where == ["row 2"]
+
+
+def test_failed_item_does_not_stop_the_batch(data, monkeypatch):
+    import quattropak.render as R
+
+    template()
+    real = R.render
+
+    def flaky(spec, out_base=None, **kw):
+        if spec["region"].get("name") == "zoom":
+            raise RuntimeError("disk full")
+        return real(spec, out_base=out_base, **kw)
+
+    monkeypatch.setattr(R, "render", flaky)
+    with pytest.raises(SystemExit, match="1 of 2 figures failed: zoom"):
+        main(["batch", "figure.json", "--regions", "regions.geojson"])
+    rows = summary(data["dir"] / "figures" / "fig" / "fig_batch.csv")
+    assert [(r["name"], r["status"], r["error"]) for r in rows] == [("R1", "rendered", ""), ("zoom", "failed", "disk full")]
+    with pytest.raises(RuntimeError):
+        render_batch("figure.json", [{"image": "img.ome.tif", "region": "regions.geojson#zoom"}], stop_on_error=True)
+    monkeypatch.setattr(R, "render", real)
+    main(["batch", "figure.json", "--regions", "regions.geojson", "--only", "zoom"])
+    assert (data["dir"] / "figures" / "fig" / "fig_zoom.png").exists()
+    with pytest.raises(SystemExit, match="no item named 'zom'"):
+        main(["batch", "figure.json", "--regions", "regions.geojson", "--only", "zom"])
+
+
+def test_vollmilch_samples(data):
+    template(cells={"color_by": "none", "style": "outline", "mask": {"path": "labels.tif"}})
+    make_image(data["dir"] / "roi2.ome.tif", h=120, w=160, seed=5)
+    for s, img, bbox in (("S1", "img.ome.tif", [20, 280, 30, 370]), ("S2", "roi2.ome.tif", [0, 120, 0, 160])):
+        sd = data["dir"] / "vollmilch_out" / "samples" / s
+        sd.mkdir(parents=True)
+        (sd / "meta.json").write_text(json.dumps({"sample": s, "name": s, "bbox": bbox,
+                                                  "image_path": str(data["dir"] / img)}))
+        y0, y1, x0, x1 = bbox
+        tifffile.imwrite(sd / "cell_labels.tif", data["lab"][y0:y1, x0:x1])
+    main(["batch", "figure.json", "--vollmilch", ".", "--samples", "all"])
+    out = data["dir"] / "figures" / "fig"
+    assert (out / "fig_S1.png").exists() and (out / "fig_S2.png").exists()
+    s2 = json.loads((out / "suppl" / "fig_S2.spec.json").read_text())
+    assert s2["region"]["bbox_px"] == [0, 0, 160, 120] and s2["cells"]["mask"]["path"].endswith("S2/cell_labels.tif")
+    with pytest.raises(SystemExit, match="no sample 'S3'"):
+        main(["batch", "figure.json", "--vollmilch", ".", "--samples", "S1,S3"])
+
+
+def test_batch_json_and_python_api(data):
+    template(arrows={"groups": [{"label": "T cell", "color": "#ff0000"}]})
+    (data["dir"] / "batch.json").write_text(json.dumps({"template": "figure.json", "items": [
+        {"name": "a", "image": "img.ome.tif", "region": [0, 0, 200, 150], "arrows": [{"x": 50, "y": 50}]},
+        {"name": "a", "image": "img.ome.tif", "region": "regions.geojson"}]}))
+    from quattropak import render_batch as rb
+
+    res = rb("batch.json", dry_run=True)
+    assert [r.name for r in res] == ["a", "a_2", "a_3"] and all(r.status == "checked" for r in res)
+    b = expand_batch("batch.json")
+    assert b[0].spec["arrows"]["items"][0]["x"] == 50 and b[0].spec["arrows"]["groups"][0]["label"] == "T cell"
+    assert [x.spec["region"].get("name") for x in b] == [None, "R1", "zoom"]
+    assert [x.where for x in b] == ["item 1", "item 2 (R1)", "item 2 (zoom)"]
+    with pytest.raises(SystemExit, match="give the items"):
+        main(["batch", "figure.json"])
