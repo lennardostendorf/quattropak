@@ -167,12 +167,14 @@ def cmd_batch(a):
     elif a.vollmilch:
         smp = names(a.samples)
         items = vollmilch_items(a.vollmilch, None if smp in (None, ["all"]) else smp)
-    elif a.region_names or a.samples:
+    if a.page_width_mm and not a.assemble:
+        raise ValueError("--page-width-mm goes with --assemble")
+    if a.region_names and not a.regions or a.samples and not a.vollmilch:
         raise ValueError("--region-names goes with --regions, --samples with --vollmilch")
     fmts = [_fmt(f) for f in a.format.split(",")] if a.format else None
     res = render_batch(a.spec, items, out_dir=a.output, root=a.root, formats=fmts, dpi=a.dpi, width_mm=a.width_mm,
                        same_scale=not a.same_width, only=names(a.only), stop_on_error=a.stop_on_error,
-                       dry_run=a.dry_run)
+                       dry_run=a.dry_run, assemble=a.assemble, page_width_mm=a.page_width_mm)
     if a.dry_run:
         w = max(len(r.name) for r in res)
         for r in res:
@@ -274,6 +276,11 @@ def main(argv=None):
     p.add_argument("--only", help="comma-separated item names: render only these (e.g. the failed ones)")
     p.add_argument("--dry-run", action="store_true", help="check every item and list the figures, render nothing")
     p.add_argument("--stop-on-error", action="store_true", help="stop at the first figure that fails")
+    p.add_argument("--assemble", action="store_true",
+                   help="also write <basename>_layout.json and its assembler page: every figure in rows at its "
+                        "printed size, to arrange and render as one figure")
+    p.add_argument("--page-width-mm", type=float,
+                   help="page width of --assemble (default 180, or wider if a figure needs it)")
     p.add_argument("--root", help="folder to find relative paths in")
     p.set_defaults(func=cmd_batch)
 

@@ -483,18 +483,22 @@ def _region_text(spec) -> str:
 
 
 def render_batch(template, items=None, out_dir=None, root=None, formats=None, dpi=None, width_mm=None,
-                 same_scale=True, only=None, stop_on_error=False, dry_run=False) -> list[BatchResult]:
+                 same_scale=True, only=None, stop_on_error=False, dry_run=False, assemble=False,
+                 page_width_mm=None) -> list[BatchResult]:
     """Render one figure per item with the template's settings.
 
     Output: out_dir (default figures/<basename>/ next to the template) gets <basename>_<item>.<format>
     for every item, suppl/ with each figure's legend text and spec, and <basename>_batch.csv listing
     every item with its status. Every item is checked before anything is rendered; then a failing
     item is logged and the others are still rendered, unless stop_on_error. `only`: names of the
-    items to render (the scale is still that of the whole batch)."""
+    items to render (the scale is still that of the whole batch).
+    assemble: also write <basename>_layout.json next to the template, all figures of the batch in rows
+    at their printed size (see assemble_batch), and its assembler page."""
     from .render import render
 
     tpl_ref, _, _, _ = _inputs(template, items, root)
     bitems = expand_batch(template, items, root=root, same_scale=same_scale, width_mm=width_mm, dpi=dpi)
+    every = list(bitems)
     if only:
         names = {b.name for b in bitems}
         miss = [n for n in only if n not in names]
@@ -528,7 +532,60 @@ def render_batch(template, items=None, out_dir=None, root=None, formats=None, dp
         write_summary(results, out_dir / f"{batch}_batch.csv")
         nf = sum(r.status == "failed" for r in results)
         log.info("%d rendered, %d failed: %s", len(results) - nf, nf, out_dir)
+        if assemble:
+            d = Path(tpath).resolve().parent if tpath else Path.cwd()
+            assemble_batch(every, out_dir, d / f"{batch}_layout.json", page_width_mm, formats=formats)
     return results
+
+
+PANEL_FORMATS = ("pdf", "png", "tiff")   # what the assembler takes, best first (PDF stays vector)
+
+
+def assemble_batch(items: list[BatchItem], out_dir, layout_path, page_width_mm=None, formats=None,
+                   preview_px=1000) -> Path | None:
+    """Write an assembly layout (and its assembler page) with every rendered figure of the batch, in
+    batch order and rows, each at its printed size, so the batch's common scale is kept. A layout
+    already at layout_path with the same figures is kept as it is (it may have been arranged by
+    hand); otherwise it is replaced. Each figure's file: the first of PDF, PNG, TIFF among the formats
+    rendered (formats, else the spec's)."""
+    from .assemble import build_assembler, load_layout, scale_grid
+    from .spec import save_spec
+
+    out_dir, layout_path = Path(out_dir), Path(layout_path)
+    paths, missing = [], []
+    for b in items:
+        base = out_dir / b.spec["output"]["basename"]
+        fm = formats or b.spec["output"]["formats"]
+        f = next((base.with_name(f"{base.name}.{x}") for x in PANEL_FORMATS
+                  if x in fm and base.with_name(f"{base.name}.{x}").exists()), None)
+        (paths if f else missing).append(f or b.name)
+    if missing:
+        log.warning("not in the assembly (no PDF, PNG or TIFF rendered): %s", ", ".join(missing))
+    if not paths:
+        log.warning("nothing to assemble")
+        return None
+    batch = items[0].batch
+    new = scale_grid(paths, basename=batch, width_mm=page_width_mm)
+    keep = False
+    if layout_path.exists():
+        try:
+            old = load_layout(layout_path)
+            keep = [resolve_path(p["path"], layout_path).resolve() for p in old["panels"]] == \
+                   [resolve_path(p["path"], layout_path).resolve() for p in new["panels"]]
+        except (ValueError, OSError, KeyError):
+            keep = False
+        if keep:
+            log.info("%s has the same figures: kept as arranged", layout_path)
+            new = old
+        else:
+            log.info("%s replaced: the batch's figures changed", layout_path)
+    if not keep:
+        save_spec(new, layout_path)
+    html = build_assembler(spec=new, spec_path=layout_path, out_path=layout_path.with_suffix(".html"),
+                           preview_px=preview_px)
+    log.info("assembly of %d figures: %s (arrange it in %s, then quattropak render %s)", len(paths), layout_path,
+             html.name, layout_path.name)
+    return layout_path
 
 
 def write_summary(results: list[BatchResult], path) -> Path:
