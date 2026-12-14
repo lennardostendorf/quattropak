@@ -7,7 +7,8 @@ Publication-ready figures from multiplex histology images, made reproducible. A 
 1. `quattropak compose` writes a **composer**: one HTML file, opened in any browser, with no server and no internet connection needed. In it you choose channels, colours and display ranges, an inset, single-channel panels, channel names, a scale bar and how cells are shown. The preview shows the figure at its printed proportions.
 2. **Save figure.json** downloads every choice as a small JSON file, the *figure spec*.
 3. `quattropak render figure.json` builds the figure from the full-resolution image as PDF, SVG, PNG or TIFF. The same spec always gives the same figure: keep it with the figure, put it in the paper's repository, or change one value and render again.
-4. Optionally, `quattropak assemble` arranges finished panels (these figures, plots from R or Python, any PNG, TIFF, JPG or PDF) into one whole figure, in the same way: an HTML page to arrange them, a saved layout, and `quattropak render` (see [Assembling a whole figure](#assembling-a-whole-figure)).
+4. `quattropak batch figure.json ...` renders the same figure for many regions or images (see [Batch](#batch-one-spec-for-many-images-or-regions)).
+5. Optionally, `quattropak assemble` arranges finished panels (these figures, plots from R or Python, any PNG, TIFF, JPG or PDF) into one whole figure, in the same way: an HTML page to arrange them, a saved layout, and `quattropak render` (see [Assembling a whole figure](#assembling-a-whole-figure)).
 
 **Status: beta (0.7.0b1).** Please report problems and suggestions as GitHub issues.
 
@@ -115,6 +116,54 @@ project/
 - Width in mm (85 / 120 / 180 are common journal column widths); the height follows from the layout.
 - Images are read at the resolution the output needs (dpi × printed size), from a pyramid level when the file has one. A large region is therefore not loaded at full resolution. The resolution is never more than the image has.
 - In PDF and SVG, text stays text (TrueType, editable) and lines and scale bars are vectors. The default font is Arial (falls back to Helvetica, Liberation Sans, DejaVu Sans), 7 pt.
+
+## Batch: one spec for many images or regions
+
+Set up one figure in the composer and save it; `quattropak batch` then renders the same figure, with the same channels, colours, display ranges and layout, for many regions or images:
+
+```bash
+quattropak batch figure.json --regions regions.geojson            # one figure per polygon, on the spec's image
+quattropak batch figure.json --regions regions.geojson --region-names A1,B2
+quattropak batch figure.json --vollmilch vollmilch_out            # one figure per sample (--samples S1,S2 for some)
+quattropak batch figure.json items.csv                            # anything else: one row per figure
+quattropak batch figure.json items.csv --dry-run                  # check every row and list the figures
+```
+
+`items.csv` (or `.tsv`) has one row per figure; only `image` is needed:
+
+```csv
+name,image,series,region,inset,mask,mask_offset,cells,sample
+core_A1,data/tma.ome.tif,,regions.geojson#A1,,masks/A1.tif,,tables/A1.parquet,
+core_A2,data/tma.ome.tif,,regions.geojson#A2,"2400,1800,2600,2000",,,,
+p7,data/p7.ome.tif,,full,,,,,
+```
+
+- `region`: `full` (or empty), a box `"x0,y0,x1,y1"` in image pixels (in quotes, because of the commas), `file.geojson#Name`, or `file.geojson` for one figure per polygon. Blanking and outline come from the spec.
+- `inset`: a box or `file.geojson#Name`. A row without one has no inset, even if the spec has one.
+- `mask`, `mask_offset`, `cells` (several tables separated by `;`), `sample`: the cell files of that image. On the spec's own image, the spec's cell files are used when the row gives none. Arrows stay only on the spec's own image.
+- `name`: the file name; by default `<image>_<region>`, or just the region name when every row shows the same image.
+- Every channel of the spec must be in each image (by name). Display ranges are the spec's, the same for every figure.
+- A JSON list of objects with the same keys works too, and can give arrows per item (`"arrows": [{"x": .., "y": ..}]`); so does one file `{"template": "figure.json", "items": [...]}`, rendered with `quattropak batch batch.json`.
+
+All figures of a batch are printed at the same scale (µm per mm), so they can be compared: the region that needs the most room gets the spec's width (or `--width-mm`), smaller regions get narrower figures, and an automatic scale bar gets one length for all. `--same-width` makes every figure as wide as the spec says instead.
+
+```
+figures/fig3/                    <spec basename>/ next to the spec, or -o DIR
+├── fig3_core_A1.pdf
+├── fig3_core_A2.pdf
+├── fig3_batch.csv               every figure: status, image, region, width, files, notes, error
+└── suppl/
+    ├── fig3_core_A1_legend.txt
+    └── fig3_core_A1.spec.json   a complete spec: render or open it in the composer on its own
+```
+
+Every row is checked (files, channels, regions inside the image) before anything is rendered, and all problems are listed with their row. A figure that fails while rendering is noted in `fig3_batch.csv` and the others are still rendered (`--stop-on-error` stops instead); `--only core_A2` renders the named ones again. From Python:
+
+```python
+from quattropak import render_batch, expand_batch
+results = render_batch("figure.json", "items.csv")            # [BatchResult(name, status, files, error, ...)]
+specs = expand_batch("figure.json", [{"image": "slide.ome.tif", "region": "regions.geojson#A1"}])
+```
 
 ## Assembling a whole figure
 

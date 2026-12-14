@@ -73,6 +73,7 @@ class Prepared:
     mask: object = None
     legend: dict | None = None
     notes: list = field(default_factory=list)
+    info: dict = field(default_factory=dict)   # what layout() was given (aspects, labels, legend, ...)
 
 
 def region_bbox(spec, img):
@@ -180,7 +181,7 @@ def prepare(spec: dict, spec_path=None, root=None) -> Prepared:
             "singles_aspect": sv.vh / sv.vw, "legend": legend,
             "arrow_legend": [t for t, _ in arrow_legend(spec)]}
     lay = layout(spec, info)
-    return Prepared(spec, img, bbox, geom, view, ib, iview, lay, singles, s_inset, df, mask, legend)
+    return Prepared(spec, img, bbox, geom, view, ib, iview, lay, singles, s_inset, df, mask, legend, info=info)
 
 
 def _read(p: Prepared, bbox, view: View, panel_w_mm: float, geom=None, chans=None):

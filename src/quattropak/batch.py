@@ -1,0 +1,543 @@
+"""Batch rendering: one figure spec (the *template*, saved from the composer) applied to many
+images and/or regions.
+
+Everything that defines the look comes from the template: channels with colours, display ranges
+and gamma, panels, channel names, scale bar, style and output settings. Per item only what belongs
+to one image changes: the image, the region, the inset, the cell files and the file name. Each
+item becomes a complete, normal spec, rendered with `render()` and written next to its figure (so
+one figure of a batch can be opened in the composer and changed on its own).
+
+Items come from a CSV / TSV (one row per figure), a JSON list, a batch JSON
+{"template": "figure.json", "items": [...]}, every polygon of a GeoJSON (`regions_items`) or the
+samples of a vollmilch output folder (`vollmilch_items`).
+
+    from quattropak import render_batch
+    results = render_batch("figure.json", "items.csv")
+"""
+from __future__ import annotations
+
+import copy
+import csv
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .spec import DEFAULTS, figure_base, load_spec, normalize, resolve_path, store_path
+
+log = logging.getLogger("quattropak")
+
+ITEM_KEYS = ("name", "image", "series", "region", "inset", "mask", "mask_offset", "cells", "sample", "arrows")
+CSV_KEYS = tuple(k for k in ITEM_KEYS if k != "arrows")
+REGION_STYLE = ("blank_outside", "outline", "outline_color", "outline_width_pt")
+
+
+@dataclass
+class BatchItem:
+    name: str                 # file-safe, unique in the batch
+    spec: dict                # complete, normalized spec
+    where: str                # "row 3" of a CSV, "item 2" of a JSON list
+    notes: list = field(default_factory=list)
+    batch: str = ""           # the template's output.basename: figures are <batch>_<name>
+
+
+@dataclass
+class BatchResult:
+    name: str
+    status: str               # rendered, failed, checked (dry run)
+    image: str
+    region: str
+    width_mm: float
+    files: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+    error: str | None = None
+
+
+class BatchError(ValueError):
+    """Problems found while checking a batch, all of them, each with its row."""
+
+    def __init__(self, problems: list[str]):
+        self.problems = list(problems)
+        n = len(self.problems)
+        super().__init__(f"{n} problem{'s' if n > 1 else ''} in the batch, nothing was rendered:\n  "
+                         + "\n  ".join(self.problems))
+
+
+def _safe(s: str) -> str:
+    return re.sub(r"[^\w.+-]+", "_", str(s)).strip("_.")
+
+
+# ---------------------------------------------------------------------------------------- reading items
+def read_items(path) -> tuple[list[dict], list[str], str | None]:
+    """(items, where each item is, template named in the file or None) from a CSV / TSV or JSON file."""
+    p = Path(path)
+    if p.suffix.lower() == ".json":
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{p}: not valid JSON ({e})") from None
+        template = None
+        if isinstance(data, dict):
+            if "items" not in data:
+                raise ValueError(f"{p}: a batch JSON is a list of items, or {{\"template\": ..., \"items\": [...]}}")
+            template, data = data.get("template"), data["items"]
+        if not isinstance(data, list) or not all(isinstance(i, dict) for i in data):
+            raise ValueError(f"{p}: items must be a list of objects")
+        return [dict(i) for i in data], [f"item {k + 1}" for k in range(len(data))], template
+    sep = "\t" if p.suffix.lower() in (".tsv", ".tab", ".txt") else ","
+    with open(p, newline="", encoding="utf-8-sig") as fh:
+        rows = list(csv.reader(fh, delimiter=sep))
+    rows = [r for r in rows if any(c.strip() for c in r)]
+    if not rows:
+        raise ValueError(f"{p}: empty")
+    head = [c.strip().lower() for c in rows[0]]
+    bad = [c for c in head if c not in CSV_KEYS]
+    if bad:
+        raise ValueError(f"{p}: unknown column{'s' if len(bad) > 1 else ''} {', '.join(map(repr, bad))}; "
+                         f"columns: {', '.join(CSV_KEYS)}")
+    if "image" not in head:
+        raise ValueError(f"{p}: needs an image column")
+    items, where = [], []
+    for k, r in enumerate(rows[1:], start=2):
+        if len(r) > len(head):
+            raise ValueError(f"{p} row {k}: {len(r)} values for {len(head)} columns "
+                             f"(put a box such as \"x0,y0,x1,y1\" in quotes)")
+        items.append({h: v.strip() for h, v in zip(head, r) if v.strip()})
+        where.append(f"row {k}")
+    return items, where, None
+
+
+def regions_items(spec: dict, geojson, names=None, spec_path=None, root=None) -> list[dict]:
+    """One item per polygon of a GeoJSON (or the polygons named), on the template's image."""
+    from .geometry import read_geojson
+
+    gj = resolve_path(str(geojson), None, root)
+    polys = read_geojson(gj)
+    if names:
+        have = [n for n, _ in polys]
+        miss = [n for n in names if n not in have]
+        if miss:
+            raise KeyError(f"{gj}: no annotation named {', '.join(map(repr, miss))}. Names: {', '.join(have)}")
+        polys = [(n, g) for n, g in polys if n in names]
+    img = str(resolve_path(spec["image"]["path"], spec_path, root))
+    return [{"image": img, "series": spec["image"].get("series", 0),
+             "region": {"type": "polygon", "name": n, "source": f"{gj.name}#{n}", "geometry": g}}
+            for n, g in polys]
+
+
+def vollmilch_items(out_dir, samples=None) -> list[dict]:
+    """One item per sample of a vollmilch output folder (all samples, or those named): its image,
+    region, cell mask and cell tables."""
+    from .vollmilch import list_samples, vollmilch_dir, vollmilch_sample
+
+    have = list_samples(out_dir)
+    if not have:
+        raise FileNotFoundError(f"no samples (samples/*/meta.json) in {vollmilch_dir(out_dir)}")
+    if samples:
+        miss = [s for s in samples if s not in have]
+        if miss:
+            raise KeyError(f"no sample {', '.join(map(repr, miss))} in {vollmilch_dir(out_dir)}; samples: {', '.join(have)}")
+    items = []
+    for s in samples or have:
+        v = vollmilch_sample(out_dir, s)
+        items.append({"name": s, "image": v["image"], "series": v["series"], "region": v["region"], "mask": v["mask"],
+                      "cells": v["tables"], "sample": s, "_auto": True})
+    return items
+
+
+# ---------------------------------------------------------------------------------------- one item
+def _box(v, what: str) -> list[int]:
+    parts = [x for x in re.split(r"[,;\s]+", v.strip()) if x] if isinstance(v, str) else list(v)
+    try:
+        b = [int(round(float(x))) for x in parts]
+    except (TypeError, ValueError):
+        b = []
+    if len(b) != 4:
+        raise ValueError(f"{what} {v!r}: give x0,y0,x1,y1 in image pixels or file.geojson#Name")
+    if b[2] <= b[0] or b[3] <= b[1]:
+        raise ValueError(f"{what} {v!r}: x1 must be larger than x0 and y1 larger than y0")
+    return b
+
+
+def _offset(v):
+    if v in (None, ""):
+        return None
+    parts = [x for x in re.split(r"[,;\s]+", v.strip()) if x] if isinstance(v, str) else list(v)
+    try:
+        return [int(round(float(x))) for x in parts] if len(parts) == 2 else _bad_offset(v)
+    except (TypeError, ValueError):
+        return _bad_offset(v)
+
+
+def _bad_offset(v):
+    raise ValueError(f"mask_offset {v!r}: give X0,Y0, the image position of the mask's top-left pixel")
+
+
+def _is_geojson_ref(v) -> bool:
+    return isinstance(v, str) and ("#" in v or v.lower().endswith((".geojson", ".json")))
+
+
+def _geojson_ref(v: str, base, root):
+    f, _, name = v.partition("#")
+    return resolve_path(f, base, root), (name or None)
+
+
+def _expand_regions(items, where, base, root):
+    """Items whose region is a whole GeoJSON (file.geojson or file.geojson#*) become one item per polygon."""
+    from .geometry import read_geojson
+
+    out_i, out_w = [], []
+    for it, w in zip(items, where):
+        r = it.get("region")
+        if _is_geojson_ref(r) and (r.endswith("#*") or "#" not in r):
+            f, _ = _geojson_ref(r, base, root)
+            for n, g in read_geojson(f):
+                out_i.append({**it, "region": {"type": "polygon", "name": n, "source": f"{f.name}#{n}", "geometry": g}})
+                out_w.append(f"{w} ({n})")
+        else:
+            out_i.append(it)
+            out_w.append(w)
+    return out_i, out_w
+
+
+def _region(v, base, root) -> dict:
+    from .geometry import pick_geojson
+
+    if v in (None, "", "full"):
+        return {"type": "full"}
+    if isinstance(v, dict):
+        return copy.deepcopy(v)
+    if _is_geojson_ref(v):
+        f, name = _geojson_ref(v, base, root)
+        n, g = pick_geojson(f, name)
+        return {"type": "polygon", "name": n, "source": f"{f.name}#{n}", "geometry": g}
+    return {"type": "bbox", "bbox_px": _box(v, "region")}
+
+
+def _inset_box(v, img, base, root) -> tuple[list[int], str]:
+    from .geometry import geometry_bbox, pick_geojson
+
+    if isinstance(v, dict):
+        return _box(v.get("bbox_px"), "inset"), v.get("source", "item")
+    if _is_geojson_ref(v):
+        f, name = _geojson_ref(v, base, root)
+        n, g = pick_geojson(f, name)
+        return geometry_bbox(g, img.width, img.height), f"{f.name}#{n}"
+    return _box(v, "inset"), "box"
+
+
+def _check_box(b, img, what: str, notes: list):
+    x0, y0, x1, y1 = b
+    if min(x1, img.width) <= max(x0, 0) or min(y1, img.height) <= max(y0, 0):
+        raise ValueError(f"{what} {b} lies outside the image ({img.width} x {img.height} px)")
+    if x0 < 0 or y0 < 0 or x1 > img.width or y1 > img.height:
+        notes.append(f"{what} cut to the image ({img.width} x {img.height} px)")
+
+
+def _item_spec(tpl: dict, tpl_key, item: dict, base, root, images: dict) -> tuple[dict, list, str]:
+    """(spec, notes, default name) of one item."""
+    from .image import image_stem, open_image
+    from .render import region_bbox
+
+    notes = []
+    bad = [k for k in item if k not in ITEM_KEYS and not k.startswith("_")]
+    if bad:
+        raise ValueError(f"unknown key{'s' if len(bad) > 1 else ''} {', '.join(map(repr, bad))} (allowed: {', '.join(ITEM_KEYS)})")
+    if not item.get("image"):
+        raise ValueError("no image")
+    try:
+        series = int(item.get("series") or 0)
+    except (TypeError, ValueError):
+        raise ValueError(f"series {item.get('series')!r} is not a whole number") from None
+    ipath = resolve_path(str(item["image"]), base, root)
+    key = (str(ipath.resolve()), series)
+    same = key == tpl_key
+    override = tpl["image"].get("pixel_size_um_override") if same else None
+    if key not in images:
+        images[key] = open_image(ipath, override, series)
+    img = images[key]
+    want = [c["name"] for c in tpl["channels"] + tpl["extra_channels"]]
+    miss = [n for n in want if n not in img.channel_names]
+    if miss:
+        raise ValueError(f"{ipath.name}: no channel {', '.join(map(repr, miss))} (it has {', '.join(img.channel_names)})")
+    if not img.pixel_size_um:
+        raise ValueError(f"{ipath.name}: the image has no pixel size")
+
+    s = copy.deepcopy(tpl)
+    s["image"] = {"path": store_path(ipath), "channels": list(img.channel_names),
+                  "shape": [int(img.n_channels), int(img.height), int(img.width)], "pixel_size_um": img.pixel_size_um}
+    if series:
+        s["image"]["series"] = series
+    if override:
+        s["image"]["pixel_size_um_override"] = override
+
+    reg = _region(item.get("region"), base, root)
+    s["region"] = {**{k: tpl["region"][k] for k in REGION_STYLE if k in tpl["region"]}, **reg}
+    if reg["type"] == "bbox":
+        _check_box(reg["bbox_px"], img, "region", notes)
+    region_bbox(normalize(s), img)   # a polygon outside the image raises here
+
+    if item.get("inset"):
+        b, src = _inset_box(item["inset"], img, base, root)
+        _check_box(b, img, "inset", notes)
+        s["inset"] = {**(tpl["inset"] or DEFAULTS["inset_defaults"]), "bbox_px": b, "source": src}
+    else:
+        s["inset"] = None
+
+    if "arrows" in item:
+        if not isinstance(item["arrows"], list):
+            raise ValueError("arrows must be a list of {x, y, group, angle}")
+        s["arrows"] = {**copy.deepcopy(tpl["arrows"] or DEFAULTS["arrows_defaults"]), "items": item["arrows"]}
+    elif not same:
+        s["arrows"] = None   # arrows are positions in the template's image
+
+    given = any(item.get(k) for k in ("mask", "cells"))
+    if tpl["cells"] is None:
+        if given and not item.get("_auto"):
+            notes.append("cell files left out: the template draws no cells")
+    elif given:
+        c = s["cells"]
+        c["mask"] = None
+        if item.get("mask"):
+            off = item.get("mask_offset")
+            c["mask"] = {"path": store_path(resolve_path(str(item["mask"]), base, root)), "offset_px": _offset(off)}
+        cells = item.get("cells") or []
+        cells = [x.strip() for x in cells.split(";") if x.strip()] if isinstance(cells, str) else list(cells)
+        c["tables"] = [store_path(resolve_path(str(t), base, root)) for t in cells]
+        c["sample"] = item.get("sample") or None
+    elif same:
+        if item.get("sample"):
+            s["cells"]["sample"] = item["sample"]
+    else:
+        s["cells"] = None
+        notes.append("no cells: the template draws cells, but this item has no mask or cell table")
+
+    stem = image_stem(ipath, series)
+    rn = reg.get("name")
+    if rn:
+        default = f"{stem}_{rn}"
+    elif reg["type"] == "bbox":
+        default = f"{stem}_x{reg['bbox_px'][0]}_y{reg['bbox_px'][1]}"
+    else:
+        default = stem
+    return normalize(s), notes, default
+
+
+def _template(template, root):
+    """(normalized template with its file paths resolved, its path or None)."""
+    if isinstance(template, dict):
+        tpl, tpath = normalize(template), None
+    else:
+        tpath = Path(template)
+        tpl = load_spec(tpath)
+    c = tpl["cells"]
+    if c:  # the template's own cell files, for items on the template's image
+        try:
+            if c.get("mask"):
+                c["mask"]["path"] = store_path(resolve_path(c["mask"]["path"], tpath, root))
+            c["tables"] = [store_path(resolve_path(t, tpath, root)) for t in c.get("tables") or []]
+        except FileNotFoundError as e:
+            log.debug("template cell files not found: %s", e)
+    return tpl, tpath
+
+
+def _template_key(tpl, tpath, root):
+    try:
+        return str(resolve_path(tpl["image"]["path"], tpath, root).resolve()), int(tpl["image"].get("series", 0))
+    except FileNotFoundError:
+        return None
+
+
+def _inputs(template, items, root):
+    """Template and items from the arguments of expand_batch / render_batch."""
+    base = None
+    tpl_ref = template
+    if items is None and not isinstance(template, dict):
+        data = json.loads(Path(template).read_text(encoding="utf-8"))
+        if not (isinstance(data, dict) and "items" in data and "template" in data):
+            raise ValueError(f"{template}: give the items (a CSV, JSON, --regions or --vollmilch) or a batch JSON "
+                             f"with template and items")
+        items = template
+    if isinstance(items, (str, Path)):
+        base = Path(items)
+        items, where, named = read_items(items)
+        if named and (tpl_ref is None or Path(tpl_ref) == base):
+            tpl_ref = resolve_path(named, base, root)
+    else:
+        items = [dict(i) for i in items]
+        where = [f"item {k + 1}" for k in range(len(items))]
+    return tpl_ref, items, where, base
+
+
+# ---------------------------------------------------------------------------------------- the batch
+def expand_batch(template, items=None, root=None, same_scale=True, width_mm=None, dpi=None) -> list[BatchItem]:
+    """One complete spec per item, checked; nothing is rendered.
+
+    template: a figure spec (dict or path) or a batch JSON {"template", "items"} (then items=None);
+    items: a CSV / TSV / JSON path or a list of dicts with the keys of ITEM_KEYS.
+    same_scale: all figures at the same µm per mm (smaller regions get narrower figures);
+    False: every figure as wide as the template says.
+    Raises BatchError listing every problem found."""
+    tpl_ref, items, where, base = _inputs(template, items, root)
+    tpl, tpath = _template(tpl_ref, root)
+    if width_mm:
+        tpl["output"]["width_mm"] = float(width_mm)
+    if dpi:
+        tpl["output"]["dpi"] = int(dpi)
+    keep = [(i, w) for i, w in zip(items, where) if any(v not in (None, "") for v in i.values())]
+    if not keep:
+        raise BatchError(["the batch has no items"])
+    items, where = _expand_regions([i for i, _ in keep], [w for _, w in keep], base, root)
+    tkey = _template_key(tpl, tpath, root)
+    images, out, problems, defaults = {}, [], [], []
+    try:
+        for it, w in zip(items, where):
+            try:
+                spec, notes, default = _item_spec(tpl, tkey, it, base, root, images)
+            except (ValueError, KeyError, FileNotFoundError, OSError) as e:
+                problems.append(f"{w}: {e.args[0] if isinstance(e, KeyError) and e.args else e}")
+                continue
+            out.append(BatchItem(it.get("name") or "", spec, w, notes))
+            defaults.append(default)
+    finally:
+        for img in images.values():
+            img.close()
+    if problems:
+        raise BatchError(problems)
+
+    # names: given, or <image>_<region>; without the image part when every item shows the same image
+    stems = {Path(b.spec["image"]["path"]).name + str(b.spec["image"].get("series", 0)) for b in out}
+    seen = {}
+    for b, d in zip(out, defaults):
+        if not b.name and len(stems) == 1 and b.spec["region"].get("name"):
+            d = b.spec["region"]["name"]
+        n = _safe(b.name or d) or "figure"
+        seen[n] = seen.get(n, 0) + 1
+        b.name = n if seen[n] == 1 else f"{n}_{seen[n]}"
+    batch = _safe(tpl["output"]["basename"]) or "batch"
+    for b in out:
+        b.batch = batch
+        b.spec["output"]["basename"] = f"{batch}_{b.name}"
+    if tpl["inset"] and any(b.spec["inset"] is None for b in out):
+        log.info("the template's inset is left out for items without an inset of their own")
+    if same_scale and len(out) > 1:
+        _same_scale(out, root)
+    return out
+
+
+def _ref_panel(p, lay) -> tuple[float, float]:
+    """(printed width in mm, shown width in µm) of the panel that sets the scale: the main image,
+    or the first single-channel panel when there is no main image."""
+    um = p.img.pixel_size_um
+    if lay["main"] is not None:
+        return float(lay["main"][2]), p.view.vw * um
+    v = p.inset_view if p.singles_inset else p.view
+    return float(lay["singles"][0][2]), v.vw * um
+
+
+def _same_scale(items: list[BatchItem], root=None) -> float:
+    """Set every item's output.width_mm so all figures have the same µm per mm: the region that
+    needs the most µm per mm at the template's width keeps that width, the others get narrower.
+    An automatic scale bar length becomes one length for all. Returns µm per mm."""
+    from .layout import layout, nice_length
+    from .render import prepare
+
+    meas = []
+    for b in items:
+        p = prepare(b.spec, None, root)
+        try:
+            W0 = float(p.spec["output"]["width_mm"])
+            w0, um = _ref_panel(p, p.lay)
+            w1, W1 = None, None
+            for f in (0.5, 0.8, 0.95):   # the panel width is linear in the figure width
+                s2 = copy.deepcopy(p.spec)
+                s2["output"]["width_mm"] = W0 * f
+                try:
+                    w1, _ = _ref_panel(p, layout(s2, p.info))
+                    W1 = W0 * f
+                    break
+                except ValueError:
+                    continue
+        finally:
+            p.img.close()
+        meas.append((W0, w0, W1, w1, um))
+    scale = max(um / w0 for _, w0, _, _, um in meas)
+    for b, (W0, w0, W1, w1, um) in zip(items, meas):
+        target = um / scale
+        if W1 is not None and w0 > w1 and target < w0 * 0.9999:
+            W = W0 - (w0 - target) * (W0 - W1) / (w0 - w1)
+            b.spec["output"]["width_mm"] = round(W, 2)
+    sb = items[0].spec["scalebar"]
+    if sb["show"] and not float(sb["length_um"] or 0):
+        L = nice_length(min(m[4] for m in meas))
+        for b in items:
+            b.spec["scalebar"]["length_um"] = L
+    log.info("same scale for all figures: %.4g µm per mm", scale)
+    return scale
+
+
+def _region_text(spec) -> str:
+    r = spec["region"]
+    return r.get("name") or (",".join(str(v) for v in r["bbox_px"]) if r["type"] == "bbox" else r["type"])
+
+
+def render_batch(template, items=None, out_dir=None, root=None, formats=None, dpi=None, width_mm=None,
+                 same_scale=True, only=None, stop_on_error=False, dry_run=False) -> list[BatchResult]:
+    """Render one figure per item with the template's settings.
+
+    Output: out_dir (default figures/<basename>/ next to the template) gets <basename>_<item>.<format>
+    for every item, suppl/ with each figure's legend text and spec, and <basename>_batch.csv listing
+    every item with its status. Every item is checked before anything is rendered; then a failing
+    item is logged and the others are still rendered, unless stop_on_error. `only`: names of the
+    items to render (the scale is still that of the whole batch)."""
+    from .render import render
+
+    tpl_ref, _, _, _ = _inputs(template, items, root)
+    bitems = expand_batch(template, items, root=root, same_scale=same_scale, width_mm=width_mm, dpi=dpi)
+    if only:
+        names = {b.name for b in bitems}
+        miss = [n for n in only if n not in names]
+        if miss:
+            raise BatchError([f"--only: no item named {', '.join(map(repr, miss))} (items: {', '.join(sorted(names))})"])
+        bitems = [b for b in bitems if b.name in only]
+    batch = bitems[0].batch
+    tpath = None if isinstance(tpl_ref, dict) else tpl_ref
+    out_dir = Path(out_dir) if out_dir else figure_base(batch, tpath)
+    results = []
+    for k, b in enumerate(bitems, 1):
+        r = BatchResult(b.name, "checked", Path(b.spec["image"]["path"]).name, _region_text(b.spec),
+                        b.spec["output"]["width_mm"], notes=list(b.notes))
+        results.append(r)
+        for n in b.notes:
+            log.info("%s: %s", b.name, n)
+        if dry_run:
+            continue
+        log.info("[%d/%d] %s", k, len(bitems), b.name)
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            r.files = [str(f) for f in render(b.spec, out_base=out_dir / b.spec["output"]["basename"], root=root,
+                                              formats=formats)]
+            r.status = "rendered"
+        except Exception as e:  # one bad item does not stop the others
+            if stop_on_error:
+                raise
+            r.status, r.error = "failed", (e.args[0] if isinstance(e, KeyError) and e.args else str(e)) or type(e).__name__
+            log.error("%s (%s) failed: %s", b.name, b.where, r.error)
+    if not dry_run:
+        write_summary(results, out_dir / f"{batch}_batch.csv")
+        nf = sum(r.status == "failed" for r in results)
+        log.info("%d rendered, %d failed: %s", len(results) - nf, nf, out_dir)
+    return results
+
+
+def write_summary(results: list[BatchResult], path) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["name", "status", "image", "region", "width_mm", "files", "notes", "error"])
+        for r in results:
+            w.writerow([r.name, r.status, r.image, r.region, r.width_mm, ";".join(r.files), "; ".join(r.notes),
+                        r.error or ""])
+    return path

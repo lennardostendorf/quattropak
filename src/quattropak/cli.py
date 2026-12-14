@@ -7,6 +7,9 @@
     quattropak render figure.json [-o figures/fig2] [--format pdf,png]   # -> figures/, figures/suppl/
     quattropak assemble fig2a.pdf fig2b.png fig2c.pdf [--width-mm 180]   # arrange finished panels
     quattropak render figure_layout.json                                  # the whole figure
+    quattropak batch figure.json items.csv               # one figure per row: image, region, inset, cells
+    quattropak batch figure.json --regions regions.geojson               # every region of the template's image
+    quattropak batch figure.json --vollmilch vollmilch_out               # every vollmilch sample
 """
 from __future__ import annotations
 
@@ -55,36 +58,17 @@ def cmd_inspect(a):
 
 
 def _vollmilch(a):
-    out = Path(a.vollmilch)
-    if (out / "vollmilch_out").is_dir():
-        out = out / "vollmilch_out"
+    from .vollmilch import list_samples, vollmilch_dir, vollmilch_sample
+
     if not a.sample:
-        samples = sorted(p.name for p in (out / "samples").iterdir() if (p / "meta.json").exists()) if (out / "samples").is_dir() else []
-        sys.exit(f"--vollmilch needs --sample; samples in {out}: {', '.join(samples) or 'none'}")
-    sd = out / "samples" / a.sample
-    meta_p = sd / "meta.json"
-    if not meta_p.exists():
-        sys.exit(f"{meta_p} not found")
-    meta = json.loads(meta_p.read_text())
-    image = a.input or meta.get("image_path")
-    if a.series is None and not a.input:
-        a.series = int(meta.get("image_series") or 0)
-    if not image or not Path(image).exists():
-        sys.exit(f"image {image!r} from {meta_p} not found; give the image path as the first argument")
-    if meta.get("geometry"):
-        region = {"type": "polygon", "name": meta.get("name") or a.sample, "source": f"vollmilch:{a.sample}",
-                  "geometry": meta["geometry"]}
-    else:
-        y0, y1, x0, x1 = meta["bbox"]
-        region = {"type": "bbox", "name": meta.get("name") or a.sample, "bbox_px": [x0, y0, x1, y1]}
-    mask = a.mask or (str(sd / "cell_labels.tif") if (sd / "cell_labels.tif").exists() else None)
-    tables = list(a.cells or [])
-    if (sd / "cells.parquet").exists():
-        tables.insert(0, str(sd / "cells.parquet"))
-    emb = out / "embeddings"
-    if emb.is_dir():
-        tables += [str(p) for p in sorted(emb.glob("*.parquet"))]
-    return image, region, mask, tables
+        sys.exit(f"--vollmilch needs --sample; samples in {vollmilch_dir(a.vollmilch)}: "
+                 f"{', '.join(list_samples(a.vollmilch)) or 'none'}")
+    try:
+        v = vollmilch_sample(a.vollmilch, a.sample, a.cells or (), image=a.input, series=a.series)
+    except FileNotFoundError as e:
+        sys.exit(str(e))
+    a.series = v["series"]
+    return v["image"], v["region"], a.mask or v["mask"], v["tables"]
 
 
 def cmd_compose(a):
@@ -169,6 +153,38 @@ def cmd_render(a):
         print(f)
 
 
+def cmd_batch(a):
+    from .batch import regions_items, render_batch, vollmilch_items
+    from .spec import load_spec
+
+    sources = [x for x in (a.items, a.regions, a.vollmilch) if x]
+    if len(sources) > 1:
+        raise ValueError("give the items in one way: a CSV / JSON file, --regions or --vollmilch")
+    names = lambda v: [x.strip() for x in v.split(",") if x.strip()] if v else None  # noqa: E731
+    items = a.items
+    if a.regions:
+        items = regions_items(load_spec(a.spec), a.regions, names(a.region_names), a.spec, a.root)
+    elif a.vollmilch:
+        smp = names(a.samples)
+        items = vollmilch_items(a.vollmilch, None if smp in (None, ["all"]) else smp)
+    elif a.region_names or a.samples:
+        raise ValueError("--region-names goes with --regions, --samples with --vollmilch")
+    fmts = [_fmt(f) for f in a.format.split(",")] if a.format else None
+    res = render_batch(a.spec, items, out_dir=a.output, root=a.root, formats=fmts, dpi=a.dpi, width_mm=a.width_mm,
+                       same_scale=not a.same_width, only=names(a.only), stop_on_error=a.stop_on_error,
+                       dry_run=a.dry_run)
+    if a.dry_run:
+        w = max(len(r.name) for r in res)
+        for r in res:
+            print(f"{r.name:<{w}}  {r.image}  {r.region}  {r.width_mm:g} mm" + "".join(f"\n    {n}" for n in r.notes))
+        print(f"{len(res)} figures checked, nothing rendered")
+        return
+    failed = [r for r in res if r.status == "failed"]
+    if failed:
+        sys.exit(f"quattropak: {len(failed)} of {len(res)} figures failed: {', '.join(r.name for r in failed)} "
+                 f"(re-run them with --only)")
+
+
 def _render_assembly(a):
     from .assemble import load_layout, render_assembly
 
@@ -240,6 +256,26 @@ def main(argv=None):
     p.add_argument("--panels", action="store_true", help="also save every panel as a PNG at its rendered resolution (in suppl/)")
     p.add_argument("--root", help="folder to find relative paths of the spec in")
     p.set_defaults(func=cmd_render)
+
+    p = sub.add_parser("batch", help="render one figure spec for many images and/or regions")
+    p.add_argument("spec", help="figure spec saved in the composer (the template), or a batch JSON with template and items")
+    p.add_argument("items", nargs="?", help="CSV / TSV / JSON, one figure per row: name, image, series, region, inset, "
+                                            "mask, mask_offset, cells, sample")
+    p.add_argument("--regions", metavar="GEOJSON", help="one figure per polygon of this GeoJSON, on the template's image")
+    p.add_argument("--region-names", help="comma-separated: only these polygons of --regions")
+    p.add_argument("--vollmilch", metavar="OUT_DIR", help="one figure per sample of this vollmilch output folder")
+    p.add_argument("--samples", help="comma-separated samples of --vollmilch (default: all)")
+    p.add_argument("-o", "--output", help="folder for the figures (default: figures/<basename>/ next to the spec)")
+    p.add_argument("--format", help="comma-separated: pdf,svg,png,tiff (default: from the spec)")
+    p.add_argument("--dpi", type=int)
+    p.add_argument("--width-mm", type=float, help="width of the widest figure (default: from the spec)")
+    p.add_argument("--same-width", action="store_true",
+                   help="every figure as wide as the spec says (default: the same scale, µm per mm, for all figures)")
+    p.add_argument("--only", help="comma-separated item names: render only these (e.g. the failed ones)")
+    p.add_argument("--dry-run", action="store_true", help="check every item and list the figures, render nothing")
+    p.add_argument("--stop-on-error", action="store_true", help="stop at the first figure that fails")
+    p.add_argument("--root", help="folder to find relative paths in")
+    p.set_defaults(func=cmd_batch)
 
     a = ap.parse_args(argv)
     _setup_logging(a.verbose)
