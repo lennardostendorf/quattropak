@@ -223,3 +223,13 @@ def test_assemble_keeps_the_common_scale(data):
     assert abs(p["w_mm"] / q["w_mm"] - a["w_mm"] / b["w_mm"]) < 0.01
     with pytest.raises(SystemExit, match="--page-width-mm goes with --assemble"):
         main(["batch", "figure.json", "--regions", "regions.geojson", "--page-width-mm", "100"])
+
+
+def test_preview_cli(data):
+    template()
+    main(["batch", "figure.json", "--regions", "regions.geojson", "--preview", "--preview-px", "100"])
+    html = (data["dir"] / "fig_preview.html").read_text()
+    assert '"batch": {"name": "fig"' in html and 'id="d:b1:ch:0"' in html
+    assert not (data["dir"] / "figures").exists()          # nothing rendered
+    with pytest.raises(SystemExit, match="renders nothing"):
+        main(["batch", "figure.json", "--regions", "regions.geojson", "--preview", "--assemble"])

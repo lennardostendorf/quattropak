@@ -598,3 +598,51 @@ def write_summary(results: list[BatchResult], path) -> Path:
             w.writerow([r.name, r.status, r.image, r.region, r.width_mm, ";".join(r.files), "; ".join(r.notes),
                         r.error or ""])
     return path
+
+
+BOUND = ("image", "region", "inset", "arrows")   # the parts of a spec that belong to one image
+
+
+def build_batch_preview(template, items=None, out_path=None, root=None, preview_px=600, same_scale=True,
+                        width_mm=None, dpi=None) -> Path:
+    """One composer page for a whole batch: the template's settings, with every item's image and
+    region to step through, to check display ranges, names and layout on each before rendering.
+    Only the channels the template shows are embedded. Changes made there apply to all items;
+    "Save figure.json" saves the template again (its own image, region, inset and arrows)."""
+    import hashlib
+    import time
+
+    from .compose import build_composer, write_composer
+
+    t0 = time.time()
+    tpl_ref, _, _, _ = _inputs(template, items, root)
+    tpl, tpath = _template(tpl_ref, root)
+    bitems = expand_batch(template, items, root=root, same_scale=same_scale, width_mm=width_mm, dpi=dpi)
+    want = {c["name"] for c in tpl["channels"] + tpl["extra_channels"]}
+    scripts, entries, first = [], [], None
+    for i, b in enumerate(bitems):
+        m, sc = build_composer(spec=b.spec, preview_px=preview_px, root=root, key_prefix=f"b{i}:", embed=want,
+                               parts=True)
+        scripts += sc
+        first = first or m
+        e = {k: m[k] for k in ("image", "bbox", "preview", "rings", "stats", "auto", "chunks", "detail", "cells",
+                               "prefix")}
+        e.update({"name": b.name, "where": b.where, "notes": b.notes,
+                  "width_ratio": float(b.spec["output"]["width_mm"]) / float(tpl["output"]["width_mm"]),
+                  "spec": {k: b.spec[k] for k in (*BOUND, "cells", "output")}})
+        entries.append(e)
+        log.info("[%d/%d] %s embedded", i + 1, len(bitems), b.name)
+    batch = bitems[0].batch
+    manifest = dict(first)
+    manifest["spec"] = {**first["spec"], "output": copy.deepcopy(tpl["output"])}
+    manifest["id"] = hashlib.sha1(("batch|" + "|".join(f"{e['image']['name']}{e['bbox']}" for e in entries))
+                                  .encode()).hexdigest()[:12]
+    names = [c["name"] for c in tpl["channels"] + tpl["extra_channels"]]
+    manifest["batch"] = {"name": batch, "items": entries, "channels": names,
+                         "template": {k: tpl[k] for k in (*BOUND, "cells")}}
+    d = Path(tpath).resolve().parent if tpath else Path.cwd()
+    out_path = Path(out_path) if out_path else d / f"{batch}_preview.html"
+    write_composer(manifest, scripts, f"quattropak · batch {batch} ({len(entries)} figures)", out_path)
+    log.info("batch preview written: %s (%d figures, %.1f MB, %.0f s). Open it in a browser.", out_path, len(entries),
+             out_path.stat().st_size / 1e6, time.time() - t0)
+    return out_path

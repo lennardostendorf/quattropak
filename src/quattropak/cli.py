@@ -10,6 +10,7 @@
     quattropak batch figure.json items.csv               # one figure per row: image, region, inset, cells
     quattropak batch figure.json --regions regions.geojson               # every region of the template's image
     quattropak batch figure.json --vollmilch vollmilch_out               # every vollmilch sample
+    quattropak batch figure.json items.csv --preview     # check every figure in one composer first
 """
 from __future__ import annotations
 
@@ -154,7 +155,7 @@ def cmd_render(a):
 
 
 def cmd_batch(a):
-    from .batch import regions_items, render_batch, vollmilch_items
+    from .batch import build_batch_preview, regions_items, render_batch, vollmilch_items
     from .spec import load_spec
 
     sources = [x for x in (a.items, a.regions, a.vollmilch) if x]
@@ -171,6 +172,12 @@ def cmd_batch(a):
         raise ValueError("--page-width-mm goes with --assemble")
     if a.region_names and not a.regions or a.samples and not a.vollmilch:
         raise ValueError("--region-names goes with --regions, --samples with --vollmilch")
+    if a.preview:
+        if a.assemble or a.only or a.dry_run:
+            raise ValueError("--preview renders nothing: leave out --assemble, --only and --dry-run")
+        build_batch_preview(a.spec, items, root=a.root, preview_px=a.preview_px, same_scale=not a.same_width,
+                            width_mm=a.width_mm, dpi=a.dpi)
+        return
     fmts = [_fmt(f) for f in a.format.split(",")] if a.format else None
     res = render_batch(a.spec, items, out_dir=a.output, root=a.root, formats=fmts, dpi=a.dpi, width_mm=a.width_mm,
                        same_scale=not a.same_width, only=names(a.only), stop_on_error=a.stop_on_error,
@@ -279,6 +286,10 @@ def main(argv=None):
     p.add_argument("--assemble", action="store_true",
                    help="also write <basename>_layout.json and its assembler page: every figure in rows at its "
                         "printed size, to arrange and render as one figure")
+    p.add_argument("--preview", action="store_true",
+                   help="render nothing; write <basename>_preview.html, a composer that steps through every figure "
+                        "of the batch with the spec's settings, to check and adjust them")
+    p.add_argument("--preview-px", type=int, default=600, help="long side of each figure's preview (default 600)")
     p.add_argument("--page-width-mm", type=float,
                    help="page width of --assemble (default 180, or wider if a figure needs it)")
     p.add_argument("--root", help="folder to find relative paths in")
