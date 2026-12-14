@@ -213,6 +213,43 @@ def page_height(s: dict, rects) -> float:
     return bottom + float(s["page"]["margin_mm"])
 
 
+def scale_grid(paths, basename="figure", width_mm=None, gap_mm=None) -> dict:
+    """An assembly layout with the panels in rows, in the given order, each at its own printed size
+    (100 %), so panels made at one scale (`quattropak batch`) keep it. The page is 180 mm wide, or as
+    wide as the widest panel needs; with width_mm, all panels are reduced by the same factor when the
+    widest does not fit."""
+    srcs = [read_source(p) for p in paths]
+    if not srcs:
+        raise ValueError("no panels to assemble")
+    s = {"kind": "assembly", "spec_version": SPEC_VERSION, **copy.deepcopy(DEFAULTS)}
+    s["output"]["basename"] = basename
+    if gap_mm is not None:
+        s["gap_mm"] = float(gap_mm)
+    lab, g, m = s["labels"], float(s["gap_mm"]), float(s["page"]["margin_mm"])
+    size = float(lab["size_pt"]) * PT_MM
+    above = size * LABEL_LINE if lab["show"] and lab["position"] in ("above", "corner") else 0.0
+    hang = size * LABEL_HANG if lab["show"] and lab["position"] == "corner" else 0.0
+    widest = max(x.natural_mm[0] for x in srcs)
+    W = float(width_mm) if width_mm else max(DEFAULTS["page"]["width_mm"], widest + hang + 2 * m)
+    f = min(1.0, (W - 2 * m - hang) / widest)
+    if f <= 0:
+        raise ValueError(f"a page width of {W:g} mm is too small")
+    if f < 1:
+        log.info("panels reduced to %.0f %% to fit the page width of %g mm", 100 * f, W)
+    s["page"]["width_mm"] = round(W, 3)
+    panels, x, y, row_h = [], m + hang, m + above, 0.0
+    for i, src in enumerate(srcs):
+        w, h = src.natural_mm[0] * f, src.natural_mm[1] * f
+        if panels and x + w > W - m + 1e-6:
+            x, y, row_h = m + hang, y + row_h + g + above, 0.0
+        panels.append({"path": store_path(src.path), "label": label_text(i, lab["style"]), "x_mm": round(x, 3),
+                       "y_mm": round(y, 3), "w_mm": round(w, 3), "h_mm": round(h, 3)})
+        x += w + g
+        row_h = max(row_h, h)
+    s["panels"] = panels
+    return normalize(s)
+
+
 # ------------------------------------------------------------------ composer page
 def build_assembler(paths=None, out_path=None, spec=None, spec_path=None, root=None, width_mm=None, gap_mm=None,
                     preview_px=1000) -> Path:

@@ -157,11 +157,13 @@ figures/fig3/                    <spec basename>/ next to the spec, or -o DIR
     └── fig3_core_A1.spec.json   a complete spec: render or open it in the composer on its own
 ```
 
+With `--assemble`, the batch also writes `fig3_layout.json` and `fig3_layout.html` next to the spec: every figure of the batch in rows, in batch order, each at its printed size, so they keep their common scale (on a 180 mm page, or wider if a figure needs it; `--page-width-mm` sets the width, and then all figures are reduced by the same factor if needed). Arrange it in the assembler like any layout, then run `quattropak render fig3_layout.json`. Running the batch again keeps a layout you arranged, as long as it contains the same figures.
+
 Every row is checked (files, channels, regions inside the image) before anything is rendered, and all problems are listed with their row. A figure that fails while rendering is noted in `fig3_batch.csv` and the others are still rendered (`--stop-on-error` stops instead); `--only core_A2` renders the named ones again. From Python:
 
 ```python
 from quattropak import render_batch, expand_batch
-results = render_batch("figure.json", "items.csv")            # [BatchResult(name, status, files, error, ...)]
+results = render_batch("figure.json", "items.csv", assemble=True)   # [BatchResult(name, status, files, error, ...)]
 specs = expand_batch("figure.json", [{"image": "slide.ome.tif", "region": "regions.geojson#A1"}])
 ```
 

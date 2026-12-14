@@ -187,3 +187,39 @@ def test_batch_json_and_python_api(data):
     assert [x.where for x in b] == ["item 1", "item 2 (R1)", "item 2 (zoom)"]
     with pytest.raises(SystemExit, match="give the items"):
         main(["batch", "figure.json"])
+
+
+def test_assemble_keeps_the_common_scale(data):
+    from quattropak.assemble import scale_grid
+
+    template()
+    main(["batch", "figure.json", "--regions", "regions.geojson", "--format", "pdf,png", "--assemble"])
+    lay = json.loads((data["dir"] / "fig_layout.json").read_text())
+    assert (data["dir"] / "fig_layout.html").exists()
+    assert lay["kind"] == "assembly" and lay["page"]["width_mm"] == 180 and lay["output"]["basename"] == "fig"
+    assert [p["path"] for p in lay["panels"]] == ["figures/fig/fig_R1.pdf", "figures/fig/fig_zoom.pdf"]
+    assert [p["label"] for p in lay["panels"]] == ["A", "B"]
+    specs = [json.loads((data["dir"] / "figures" / "fig" / "suppl" / f"fig_{n}.spec.json").read_text())
+             for n in ("R1", "zoom")]
+    for p, s in zip(lay["panels"], specs):      # every figure at its printed size: the scale stays common
+        assert abs(p["w_mm"] - s["output"]["width_mm"]) < 0.05
+    a, b = lay["panels"]
+    assert b["y_mm"] == a["y_mm"] and b["x_mm"] > a["x_mm"] + a["w_mm"]   # both fit in one row of 180 mm
+    main(["render", "fig_layout.json"])
+    assert (data["dir"] / "figures" / "fig.pdf").exists()
+    # a layout arranged by hand is kept when the batch is rendered again with the same figures ...
+    lay["panels"][1]["y_mm"] = 70.0
+    (data["dir"] / "fig_layout.json").write_text(json.dumps(lay))
+    main(["batch", "figure.json", "--regions", "regions.geojson", "--format", "pdf", "--assemble"])
+    assert json.loads((data["dir"] / "fig_layout.json").read_text())["panels"][1]["y_mm"] == 70.0
+    # ... and replaced when the figures change
+    main(["batch", "figure.json", "--regions", "regions.geojson", "--region-names", "zoom", "--assemble"])
+    assert [p["path"] for p in json.loads((data["dir"] / "fig_layout.json").read_text())["panels"]] == \
+        ["figures/fig/fig_zoom.png"]
+    # a narrow page reduces every panel by the same factor
+    g = scale_grid(["figures/fig/fig_R1.pdf", "figures/fig/fig_zoom.pdf"], width_mm=40)
+    p, q = g["panels"]
+    assert p["x_mm"] + p["w_mm"] <= 40 + 1e-6 and q["y_mm"] > p["y_mm"]
+    assert abs(p["w_mm"] / q["w_mm"] - a["w_mm"] / b["w_mm"]) < 0.01
+    with pytest.raises(SystemExit, match="--page-width-mm goes with --assemble"):
+        main(["batch", "figure.json", "--regions", "regions.geojson", "--page-width-mm", "100"])
