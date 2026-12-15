@@ -123,22 +123,38 @@ def _limit_key(k: str) -> str | None:
     return f"{m.group(1)}.{m.group(2).lower()}" if m else None
 
 
-def regions_items(spec: dict, geojson, names=None, spec_path=None, root=None) -> list[dict]:
-    """One item per polygon of a GeoJSON (or the polygons named), on the template's image."""
+def regions_items(spec: dict, geojson, names=None, spec_path=None, root=None, images=None) -> list[dict]:
+    """One item per polygon of a GeoJSON (or the polygons named), on the template's image, or on each
+    of `images`. With images, "{stem}" in the GeoJSON path stands for each image's name
+    (regions/{stem}.geojson: one GeoJSON per image, as QuPath exports them)."""
     from .geometry import read_geojson
+    from .image import image_stem
 
-    gj = resolve_path(str(geojson), None, root)
-    polys = read_geojson(gj)
-    if names:
-        have = [n for n, _ in polys]
-        miss = [n for n in names if n not in have]
-        if miss:
-            raise KeyError(f"{gj}: no annotation named {', '.join(map(repr, miss))}. Names: {', '.join(have)}")
-        polys = [(n, g) for n, g in polys if n in names]
-    img = str(resolve_path(spec["image"]["path"], spec_path, root))
-    return [{"image": img, "series": spec["image"].get("series", 0),
-             "region": {"type": "polygon", "name": n, "source": f"{gj.name}#{n}", "geometry": g}}
-            for n, g in polys]
+    if images:
+        pairs = [(str(resolve_path(str(i), None, root)), 0) for i in images]
+    else:
+        pairs = [(str(resolve_path(spec["image"]["path"], spec_path, root)), spec["image"].get("series", 0))]
+    if "{stem}" in str(geojson) and not images:
+        raise ValueError("{stem} in --regions needs --images")
+    out = []
+    for img, ser in pairs:
+        gj = resolve_path(str(geojson).replace("{stem}", image_stem(img, ser)), None, root)
+        polys = read_geojson(gj)
+        if names:
+            have = [n for n, _ in polys]
+            miss = [n for n in names if n not in have]
+            if miss:
+                raise KeyError(f"{gj}: no annotation named {', '.join(map(repr, miss))}. Names: {', '.join(have)}")
+            polys = [(n, g) for n, g in polys if n in names]
+        out += [{"image": img, "series": ser,
+                 "region": {"type": "polygon", "name": n, "source": f"{gj.name}#{n}", "geometry": g}}
+                for n, g in polys]
+    return out
+
+
+def images_items(images) -> list[dict]:
+    """One item per image, each showing the whole image."""
+    return [{"image": str(i)} for i in images]
 
 
 def vollmilch_items(out_dir, samples=None) -> list[dict]:
@@ -216,7 +232,8 @@ def _expand_regions(items, where, base, root):
     return out_i, out_w
 
 
-def _region(v, base, root) -> dict:
+def _region(v, base, root, img=None, crop_um=None) -> dict:
+    """A region from an item's value; "x,y" with crop_um = (w, h): a box of that size centred there."""
     from .geometry import pick_geojson
 
     if v in (None, "", "full"):
@@ -227,6 +244,18 @@ def _region(v, base, root) -> dict:
         f, name = _geojson_ref(v, base, root)
         n, g = pick_geojson(f, name)
         return {"type": "polygon", "name": n, "source": f"{f.name}#{n}", "geometry": g}
+    parts = [x for x in re.split(r"[,;\s]+", v.strip()) if x] if isinstance(v, str) else list(v)
+    if len(parts) == 2:
+        if not crop_um:
+            raise ValueError(f"region {v!r}: a point (x,y) needs a crop size (--crop-size W,H in µm)")
+        try:
+            x, y = (float(p) for p in parts)
+        except ValueError:
+            raise ValueError(f"region {v!r}: x and y must be numbers") from None
+        w, h = (float(c) / img.pixel_size_um for c in crop_um)
+        x0, y0 = int(round(x - w / 2)), int(round(y - h / 2))
+        return {"type": "bbox", "name": f"x{int(round(x))}_y{int(round(y))}",
+                "bbox_px": [x0, y0, x0 + int(round(w)), y0 + int(round(h))]}
     return {"type": "bbox", "bbox_px": _box(v, "region")}
 
 
@@ -250,7 +279,7 @@ def _check_box(b, img, what: str, notes: list):
         notes.append(f"{what} cut to the image ({img.width} x {img.height} px)")
 
 
-def _item_spec(tpl: dict, tpl_key, item: dict, base, root, images: dict) -> tuple[dict, list, str]:
+def _item_spec(tpl: dict, tpl_key, item: dict, base, root, images: dict, rename=None, crop_um=None):
     """(spec, notes, default name) of one item."""
     from .image import image_stem, open_image
     from .render import region_bbox
@@ -273,9 +302,18 @@ def _item_spec(tpl: dict, tpl_key, item: dict, base, root, images: dict) -> tupl
         images[key] = open_image(ipath, override, series)
     img = images[key]
     want = [c["name"] for c in tpl["channels"] + tpl["extra_channels"]]
-    miss = [n for n in want if n not in img.channel_names]
+    use = {}   # template channel -> this image's name for it
+    for n in want:
+        if n in img.channel_names:
+            use[n] = n
+        else:
+            alias = [a for a, t in (rename or {}).items() if t == n and a in img.channel_names]
+            if alias:
+                use[n] = alias[0]
+    miss = [n for n in want if n not in use]
     if miss:
-        raise ValueError(f"{ipath.name}: no channel {', '.join(map(repr, miss))} (it has {', '.join(img.channel_names)})")
+        raise ValueError(f"{ipath.name}: no channel {', '.join(map(repr, miss))} (it has {', '.join(img.channel_names)})"
+                         + ("" if rename else "; --rename OTHER=NAME uses another name"))
     if not img.pixel_size_um:
         raise ValueError(f"{ipath.name}: the image has no pixel size")
 
@@ -287,7 +325,11 @@ def _item_spec(tpl: dict, tpl_key, item: dict, base, root, images: dict) -> tupl
     if override:
         s["image"]["pixel_size_um_override"] = override
 
-    reg = _region(item.get("region"), base, root)
+    for c in s["channels"] + s["extra_channels"]:
+        if use[c["name"]] != c["name"]:
+            c["label"] = c.get("label") or c["name"]
+            c["name"] = use[c["name"]]
+    reg = _region(item.get("region"), base, root, img, crop_um)
     s["region"] = {**{k: tpl["region"][k] for k in REGION_STYLE if k in tpl["region"]}, **reg}
     if reg["type"] == "bbox":
         _check_box(reg["bbox_px"], img, "region", notes)
@@ -387,7 +429,7 @@ def _inputs(template, items, root):
 
 # ---------------------------------------------------------------------------------------- the batch
 def expand_batch(template, items=None, root=None, same_scale=True, width_mm=None, dpi=None, contrast="fixed",
-                 contrast_channels=None, check_contrast=True) -> list[BatchItem]:
+                 contrast_channels=None, check_contrast=True, rename=None, crop_um=None) -> list[BatchItem]:
     """One complete spec per item, checked; nothing is rendered.
 
     template: a figure spec (dict or path) or a batch JSON {"template", "items"} (then items=None);
@@ -400,6 +442,8 @@ def expand_batch(template, items=None, root=None, same_scale=True, width_mm=None
     template's region); contrast_channels: the channels that mode applies to (default all; the rest
     stay fixed). Items can set single values with "<channel>.min" / "<channel>.max".
     check_contrast: note channels that are largely saturated or almost black in an item.
+    rename: {name in an image: name in the template}, for images that call a channel differently.
+    crop_um: (w, h) in µm, for regions given as a point "x,y": a box of that size centred there.
     Raises BatchError listing every problem found."""
     if contrast not in CONTRAST:
         raise ValueError(f"contrast must be one of {', '.join(CONTRAST)}")
@@ -418,7 +462,7 @@ def expand_batch(template, items=None, root=None, same_scale=True, width_mm=None
     try:
         for it, w in zip(items, where):
             try:
-                spec, notes, default, key = _item_spec(tpl, tkey, it, base, root, images)
+                spec, notes, default, key = _item_spec(tpl, tkey, it, base, root, images, rename, crop_um)
                 given = _limits_given(it, tpl)
             except (ValueError, KeyError, FileNotFoundError, OSError) as e:
                 problems.append(f"{w}: {e.args[0] if isinstance(e, KeyError) and e.args else e}")
@@ -645,7 +689,8 @@ def _region_text(spec) -> str:
 
 def render_batch(template, items=None, out_dir=None, root=None, formats=None, dpi=None, width_mm=None,
                  same_scale=True, only=None, stop_on_error=False, dry_run=False, assemble=False,
-                 page_width_mm=None, contrast="fixed", contrast_channels=None) -> list[BatchResult]:
+                 page_width_mm=None, contrast="fixed", contrast_channels=None, rename=None, crop_um=None,
+                 jobs=1, skip_existing=False) -> list[BatchResult]:
     """Render one figure per item with the template's settings.
 
     Output: out_dir (default figures/<basename>/ next to the template) gets <basename>_<item>.<format>
@@ -654,12 +699,14 @@ def render_batch(template, items=None, out_dir=None, root=None, formats=None, dp
     item is logged and the others are still rendered, unless stop_on_error. `only`: names of the
     items to render (the scale is still that of the whole batch).
     assemble: also write <basename>_layout.json next to the template, all figures of the batch in rows
-    at their printed size (see assemble_batch), and its assembler page."""
+    at their printed size (see assemble_batch), and its assembler page.
+    jobs: figures rendered at the same time, in worker processes. skip_existing: leave out figures
+    whose files (every format asked for) are there already."""
     from .render import render
 
     tpl_ref, _, _, _ = _inputs(template, items, root)
     bitems = expand_batch(template, items, root=root, same_scale=same_scale, width_mm=width_mm, dpi=dpi,
-                          contrast=contrast, contrast_channels=contrast_channels)
+                          contrast=contrast, contrast_channels=contrast_channels, rename=rename, crop_um=crop_um)
     every = list(bitems)
     if only:
         names = {b.name for b in bitems}
@@ -671,7 +718,9 @@ def render_batch(template, items=None, out_dir=None, root=None, formats=None, dp
     tpath = None if isinstance(tpl_ref, dict) else tpl_ref
     out_dir = Path(out_dir) if out_dir else figure_base(batch, tpath)
     results = []
-    for k, b in enumerate(bitems, 1):
+    todo = []
+    fm = lambda b: formats or b.spec["output"]["formats"]  # noqa: E731
+    for b in bitems:
         r = BatchResult(b.name, "checked", Path(b.spec["image"]["path"]).name, _region_text(b.spec),
                         b.spec["output"]["width_mm"], notes=list(b.notes), limits=_limits_text(b))
         results.append(r)
@@ -679,20 +728,53 @@ def render_batch(template, items=None, out_dir=None, root=None, formats=None, dp
             log.info("%s: %s", b.name, n)
         if dry_run:
             continue
-        log.info("[%d/%d] %s", k, len(bitems), b.name)
-        try:
-            out_dir.mkdir(parents=True, exist_ok=True)
-            r.files = [str(f) for f in render(b.spec, out_base=out_dir / b.spec["output"]["basename"], root=root,
-                                              formats=formats)]
-            r.status = "rendered"
+        base = out_dir / b.spec["output"]["basename"]
+        have = [base.with_name(f"{base.name}.{f}") for f in fm(b)]
+        if skip_existing and all(f.exists() for f in have):
+            r.status, r.files = "skipped", [str(f) for f in have]
+            continue
+        todo.append((b, r, base))
+    if todo:
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+    def done(b, r, files=None, err=None):
+        if err is None:
+            r.files, r.status = [str(f) for f in files], "rendered"
             leg = next((Path(f) for f in r.files if f.endswith("_legend.txt")), None)
             if leg and b.contrast_note:
                 leg.write_text(leg.read_text(encoding="utf-8") + b.contrast_note + "\n", encoding="utf-8")
-        except Exception as e:  # one bad item does not stop the others
-            if stop_on_error:
-                raise
-            r.status, r.error = "failed", (e.args[0] if isinstance(e, KeyError) and e.args else str(e)) or type(e).__name__
+        else:
+            r.status, r.error = "failed", (err.args[0] if isinstance(err, KeyError) and err.args else str(err)) \
+                or type(err).__name__
             log.error("%s (%s) failed: %s", b.name, b.where, r.error)
+
+    if jobs and jobs > 1 and len(todo) > 1:
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor, as_completed
+
+        # spawn, not fork: forking a process with threads (zarr, BLAS) can deadlock
+        with ProcessPoolExecutor(max_workers=min(jobs, len(todo)), mp_context=multiprocessing.get_context("spawn")) as ex:
+            futs = {ex.submit(_render_one, b.spec, str(base), root, formats): (b, r) for b, r, base in todo}
+            for k, f in enumerate(as_completed(futs), 1):
+                b, r = futs[f]
+                try:
+                    done(b, r, f.result())
+                    log.info("[%d/%d] %s", k, len(todo), b.name)
+                except Exception as e:  # one bad item does not stop the others
+                    if stop_on_error:
+                        for g in futs:
+                            g.cancel()
+                        raise
+                    done(b, r, err=e)
+    else:
+        for k, (b, r, base) in enumerate(todo, 1):
+            log.info("[%d/%d] %s", k, len(todo), b.name)
+            try:
+                done(b, r, render(b.spec, out_base=base, root=root, formats=formats))
+            except Exception as e:  # one bad item does not stop the others
+                if stop_on_error:
+                    raise
+                done(b, r, err=e)
     if not dry_run:
         write_summary(results, out_dir / f"{batch}_batch.csv")
         nf = sum(r.status == "failed" for r in results)
@@ -701,6 +783,13 @@ def render_batch(template, items=None, out_dir=None, root=None, formats=None, dp
             d = Path(tpath).resolve().parent if tpath else Path.cwd()
             assemble_batch(every, out_dir, d / f"{batch}_layout.json", page_width_mm, formats=formats)
     return results
+
+
+def _render_one(spec, out_base, root, formats):
+    """One figure, in a worker process of render_batch(jobs=...)."""
+    from .render import render
+
+    return render(spec, out_base=Path(out_base), root=root, formats=formats)
 
 
 PANEL_FORMATS = ("pdf", "png", "tiff")   # what the assembler takes, best first (PDF stays vector)
@@ -769,7 +858,8 @@ BOUND = ("image", "region", "inset", "arrows")   # the parts of a spec that belo
 
 
 def build_batch_preview(template, items=None, out_path=None, root=None, preview_px=600, same_scale=True,
-                        width_mm=None, dpi=None, contrast="fixed", contrast_channels=None) -> Path:
+                        width_mm=None, dpi=None, contrast="fixed", contrast_channels=None, rename=None,
+                        crop_um=None) -> Path:
     """One composer page for a whole batch: the template's settings, with every item's image and
     region to step through, to check display ranges, names and layout on each before rendering.
     Only the channels the template shows are embedded. Changes made there apply to all items;
@@ -783,11 +873,11 @@ def build_batch_preview(template, items=None, out_path=None, root=None, preview_
     tpl_ref, _, _, _ = _inputs(template, items, root)
     tpl, tpath = _template(tpl_ref, root)
     bitems = expand_batch(template, items, root=root, same_scale=same_scale, width_mm=width_mm, dpi=dpi,
-                          contrast=contrast, contrast_channels=contrast_channels)
-    want = {c["name"] for c in tpl["channels"] + tpl["extra_channels"]}
+                          contrast=contrast, contrast_channels=contrast_channels, rename=rename, crop_um=crop_um)
     scripts, entries, first = [], [], None
     for i, b in enumerate(bitems):
-        m, sc = build_composer(spec=b.spec, preview_px=preview_px, root=root, key_prefix=f"b{i}:", embed=want,
+        own = [c["name"] for c in b.spec["channels"] + b.spec["extra_channels"]]
+        m, sc = build_composer(spec=b.spec, preview_px=preview_px, root=root, key_prefix=f"b{i}:", embed=set(own),
                                parts=True)
         scripts += sc
         first = first or m
@@ -796,6 +886,7 @@ def build_batch_preview(template, items=None, out_path=None, root=None, preview_
         e.update({"name": b.name, "where": b.where, "notes": b.notes,
                   "width_ratio": float(b.spec["output"]["width_mm"]) / float(tpl["output"]["width_mm"]),
                   "limits": [[k, lo, hi] for k, (_, lo, hi, how) in enumerate(b.limits) if how != "fixed"],
+                  "names": own,
                   "spec": {k: b.spec[k] for k in (*BOUND, "cells", "output")}})
         entries.append(e)
         log.info("[%d/%d] %s embedded", i + 1, len(bitems), b.name)

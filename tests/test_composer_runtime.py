@@ -382,3 +382,44 @@ def test_batch_preview_runs(data, tmp_path):
     assert saved["cells"]["mask"]["path"] == "labels.tif" and saved["cells"]["style"] == "outline"
     assert saved["channels"][1]["max"] == 12345 and saved["output"]["basename"] == "fig"
     assert r["drawDisabled"] is True
+
+
+RENAME_TEST = r"""
+for (let i = 0; i < 300 && !lastLay; i++) await new Promise((r) => setTimeout(r, 20));
+if (!lastLay) throw new Error("composer did not start");
+const out = {};
+out.first = spec.channels.map((c) => c.name);
+await selectItem(1); await drawAll();
+out.second = spec.channels.map((c) => [c.name, c.label]); out.list = chanList();
+out.saved = cleanSpec().channels.map((c) => c.name);
+await selectItem(0); await drawAll();
+out.back = spec.channels.map((c) => c.name);
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(_js_runtime() is None, reason="needs deno or node")
+def test_batch_preview_renamed_channel(data, tmp_path):
+    """A channel named differently in one image (--rename CD3e=CD3) is shown from that image's data."""
+    import tifffile
+    from conftest import base_spec
+    from quattropak.batch import build_batch_preview
+    from quattropak.spec import save_spec
+
+    tifffile.imwrite("renamed.ome.tif", tifffile.imread("img.ome.tif"), photometric="minisblack", ome=True,
+                     metadata={"axes": "CYX", "Channel": {"Name": ["DAPI", "CD3e", "Ki67"]},
+                               "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
+    save_spec(base_spec(output={"basename": "fig", "width_mm": 100, "dpi": 100, "formats": ["png"]}), "figure.json")
+    out = build_batch_preview("figure.json", [{"image": "img.ome.tif"}, {"image": "renamed.ome.tif"}],
+                              preview_px=100, rename={"CD3e": "CD3"})
+    html = out.read_text()
+    script = re.search(r'<script>\n("use strict";.*)</script>', html, re.S).group(1)
+    data_map = {f"d:{k}": v for k, v in re.findall(r'id="d:([^"]+)">([^<]*)</script>', html)}
+    f = tmp_path / "run.mjs"
+    f.write_text(STUB.replace("__DATA__", json.dumps(data_map)) + script.replace('"use strict";', "", 1) + RENAME_TEST)
+    res = subprocess.run([*_js_runtime(), str(f)], capture_output=True, text=True, timeout=120)
+    assert res.returncode == 0, res.stderr[-3000:]
+    r = json.loads(res.stdout.strip().splitlines()[-1])
+    assert r["first"] == ["DAPI", "CD3"] and r["back"] == ["DAPI", "CD3"]
+    assert r["second"] == [["DAPI", "DAPI"], ["CD3e", "CD3"]] and r["list"] == ["DAPI", "CD3e"]
+    assert r["saved"] == ["DAPI", "CD3"]          # the template keeps its own channel names

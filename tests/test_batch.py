@@ -7,7 +7,8 @@ import pytest
 import tifffile
 
 from conftest import base_spec, make_image
-from quattropak.batch import BatchError, _ref_panel, expand_batch, read_items, render_batch
+from quattropak.batch import BatchError, _ref_panel, expand_batch, read_items, regions_items, render_batch
+from quattropak.spec import normalize
 from quattropak.cli import main
 from quattropak.render import prepare
 from quattropak.spec import save_spec
@@ -306,3 +307,60 @@ def test_contrast_cli_csv_legend_and_summary(data):
     (data["dir"] / "bad2.csv").write_text("image,CD3.mean\nimg.ome.tif,3\n")
     with pytest.raises(SystemExit, match="unknown column 'CD3.mean'"):
         main(["batch", "figure.json", "bad2.csv"])
+
+
+def _renamed(path, names=("DAPI", "CD3e", "Ki67")):
+    tifffile.imwrite(path, tifffile.imread("img.ome.tif"), photometric="minisblack", ome=True,
+                     metadata={"axes": "CYX", "Channel": {"Name": list(names)}, "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
+
+
+def test_images_and_regions_per_image(data):
+    template()
+    make_image(data["dir"] / "other.ome.tif", h=200, w=250, seed=3)
+    main(["batch", "figure.json", "--images", "img.ome.tif", "other.ome.tif", "--dry-run"])
+    main(["batch", "figure.json", "--images", "img.ome.tif", "other.ome.tif", "--format", "png"])
+    out = data["dir"] / "figures" / "fig"
+    assert (out / "fig_img.png").exists() and (out / "fig_other.png").exists()
+    (data["dir"] / "regions").mkdir()
+    (data["dir"] / "regions" / "img.geojson").write_text((data["dir"] / "regions.geojson").read_text())
+    (data["dir"] / "regions" / "other.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"name": "zoom"},
+         "geometry": {"type": "Polygon", "coordinates": [[[10, 10], [90, 10], [90, 70], [10, 70], [10, 10]]]}}]}))
+    b = expand_batch("figure.json", regions_items(normalize(base_spec()), "regions/{stem}.geojson", ["zoom"],
+                                                  images=["img.ome.tif", "other.ome.tif"]))
+    assert [x.name for x in b] == ["img_zoom", "other_zoom"]
+    assert b[1].spec["region"]["source"] == "other.geojson#zoom"
+    with pytest.raises(SystemExit, match="needs --images"):
+        main(["batch", "figure.json", "--regions", "regions/{stem}.geojson"])
+    with pytest.raises(SystemExit, match="one way"):
+        main(["batch", "figure.json", "items.csv", "--images", "img.ome.tif"])
+
+
+def test_rename_and_crop_size(data):
+    template()
+    _renamed("renamed.ome.tif")
+    (data["dir"] / "items.csv").write_text("image,region\nrenamed.ome.tif,\"150,120\"\n")
+    with pytest.raises(SystemExit, match="no channel 'CD3'.*--rename"):
+        main(["batch", "figure.json", "items.csv", "--crop-size", "40,30"])
+    with pytest.raises(SystemExit, match="needs a crop size"):
+        main(["batch", "figure.json", "items.csv", "--rename", "CD3e=CD3"])
+    with pytest.raises(SystemExit, match="NAME_IN_IMAGE=NAME_IN_SPEC"):
+        main(["batch", "figure.json", "items.csv", "--rename", "CD3e"])
+    main(["batch", "figure.json", "items.csv", "--rename", "CD3e=CD3", "--crop-size", "40,30"])
+    s = json.loads((data["dir"] / "figures" / "fig" / "suppl" / "fig_x150_y120.spec.json").read_text())
+    assert s["region"]["bbox_px"] == [110, 90, 190, 150]          # 40 x 30 µm at 0.5 µm/px
+    assert [(c["name"], c["label"]) for c in s["channels"]] == [("DAPI", "DAPI"), ("CD3e", "CD3")]
+    assert "CD3 (CD3e)" in (data["dir"] / "figures" / "fig" / "suppl" / "fig_x150_y120_legend.txt").read_text()
+
+
+def test_jobs_and_skip_existing(data):
+    template()
+    main(["batch", "figure.json", "--regions", "regions.geojson", "--jobs", "2"])
+    out = data["dir"] / "figures" / "fig"
+    rows = summary(out / "fig_batch.csv")
+    assert [r["status"] for r in rows] == ["rendered", "rendered"]
+    assert (out / "fig_R1.png").exists() and (out / "suppl" / "fig_zoom_legend.txt").exists()
+    (out / "fig_zoom.png").unlink()
+    main(["batch", "figure.json", "--regions", "regions.geojson", "--skip-existing"])
+    assert [r["status"] for r in summary(out / "fig_batch.csv")] == ["skipped", "rendered"]
+    assert (out / "fig_zoom.png").exists()

@@ -125,6 +125,8 @@ Set up one figure in the composer and save it; `quattropak batch` then renders t
 quattropak batch figure.json --regions regions.geojson            # one figure per polygon, on the spec's image
 quattropak batch figure.json --regions regions.geojson --region-names A1,B2
 quattropak batch figure.json --vollmilch vollmilch_out            # one figure per sample (--samples S1,S2 for some)
+quattropak batch figure.json --images a.ome.tif b.ome.tif         # one figure per image, of the whole image
+quattropak batch figure.json --images *.ome.tif --regions "regions/{stem}.geojson"   # each image's own regions
 quattropak batch figure.json items.csv                            # anything else: one row per figure
 quattropak batch figure.json items.csv --dry-run                  # check every row and list the figures
 quattropak batch figure.json items.csv --preview                  # look at every figure in one composer first
@@ -139,11 +141,11 @@ core_A2,data/tma.ome.tif,,regions.geojson#A2,"2400,1800,2600,2000",,,,
 p7,data/p7.ome.tif,,full,,,,,
 ```
 
-- `region`: `full` (or empty), a box `"x0,y0,x1,y1"` in image pixels (in quotes, because of the commas), `file.geojson#Name`, or `file.geojson` for one figure per polygon. Blanking and outline come from the spec.
+- `region`: `full` (or empty), a box `"x0,y0,x1,y1"` in image pixels (in quotes, because of the commas), `file.geojson#Name`, `file.geojson` for one figure per polygon, or a point `"x,y"`: a box of `--crop-size W,H` (in µm) centred there, so every crop shows the same area. Blanking and outline come from the spec.
 - `inset`: a box or `file.geojson#Name`. A row without one has no inset, even if the spec has one.
 - `mask`, `mask_offset`, `cells` (several tables separated by `;`), `sample`: the cell files of that image. On the spec's own image, the spec's cell files are used when the row gives none. Arrows stay only on the spec's own image.
 - `name`: the file name; by default `<image>_<region>`, or just the region name when every row shows the same image.
-- Every channel of the spec must be in each image (by name).
+- Every channel of the spec must be in each image (by name). `--rename CD3e=CD3,PanCK=panCK` uses another name where an image has one: the figure shows the image's CD3e as CD3.
 - `<channel>.min`, `<channel>.max` (e.g. a column `CD3.max`): that channel's display range for this row only.
 - A JSON list of objects with the same keys works too, and can give arrows per item (`"arrows": [{"x": .., "y": ..}]`); so does one file `{"template": "figure.json", "items": [...]}`, rendered with `quattropak batch batch.json`.
 
@@ -174,7 +176,7 @@ figures/fig3/                    <spec basename>/ next to the spec, or -o DIR
 
 With `--assemble`, the batch also writes `fig3_layout.json` and `fig3_layout.html` next to the spec: every figure of the batch in rows, in batch order, each at its printed size, so they keep their common scale (on a 180 mm page, or wider if a figure needs it; `--page-width-mm` sets the width, and then all figures are reduced by the same factor if needed). Arrange it in the assembler like any layout, then run `quattropak render fig3_layout.json`. Running the batch again keeps a layout you arranged, as long as it contains the same figures.
 
-Every row is checked (files, channels, regions inside the image) before anything is rendered, and all problems are listed with their row. A figure that fails while rendering is noted in `fig3_batch.csv` and the others are still rendered (`--stop-on-error` stops instead); `--only core_A2` renders the named ones again. From Python:
+Every row is checked (files, channels, regions inside the image) before anything is rendered, and all problems are listed with their row. `--jobs 4` renders four figures at a time; `--skip-existing` leaves out figures whose files are there already. A figure that fails while rendering is noted in `fig3_batch.csv` and the others are still rendered (`--stop-on-error` stops instead); `--only core_A2` renders the named ones again. From Python:
 
 ```python
 from quattropak import render_batch, expand_batch

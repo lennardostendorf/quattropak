@@ -155,16 +155,18 @@ def cmd_render(a):
 
 
 def cmd_batch(a):
-    from .batch import build_batch_preview, regions_items, render_batch, vollmilch_items
+    from .batch import build_batch_preview, images_items, regions_items, render_batch, vollmilch_items
     from .spec import load_spec
 
-    sources = [x for x in (a.items, a.regions, a.vollmilch) if x]
+    sources = [x for x in (a.items, a.regions or a.images, a.vollmilch) if x]
     if len(sources) > 1:
-        raise ValueError("give the items in one way: a CSV / JSON file, --regions or --vollmilch")
+        raise ValueError("give the items in one way: a CSV / JSON file, --images and/or --regions, or --vollmilch")
     names = lambda v: [x.strip() for x in v.split(",") if x.strip()] if v else None  # noqa: E731
     items = a.items
     if a.regions:
-        items = regions_items(load_spec(a.spec), a.regions, names(a.region_names), a.spec, a.root)
+        items = regions_items(load_spec(a.spec), a.regions, names(a.region_names), a.spec, a.root, images=a.images)
+    elif a.images:
+        items = images_items(a.images)
     elif a.vollmilch:
         smp = names(a.samples)
         items = vollmilch_items(a.vollmilch, None if smp in (None, ["all"]) else smp)
@@ -172,18 +174,34 @@ def cmd_batch(a):
         raise ValueError("--page-width-mm goes with --assemble")
     if a.region_names and not a.regions or a.samples and not a.vollmilch:
         raise ValueError("--region-names goes with --regions, --samples with --vollmilch")
+    rename = {}
+    for pair in names(a.rename) or []:
+        old, sep, new = pair.partition("=")
+        if not sep or not old.strip() or not new.strip():
+            raise ValueError(f"--rename {pair!r}: give NAME_IN_IMAGE=NAME_IN_SPEC, e.g. CD3e=CD3")
+        rename[old.strip()] = new.strip()
+    crop = None
+    if a.crop_size:
+        try:
+            crop = tuple(float(v) for v in a.crop_size.replace("x", ",").split(","))
+        except ValueError:
+            crop = ()
+        if len(crop) != 2 or min(crop) <= 0:
+            raise ValueError(f"--crop-size {a.crop_size!r}: give W,H in µm, e.g. 200,150")
+    extra = dict(rename=rename or None, crop_um=crop)
     if a.preview:
-        if a.assemble or a.only or a.dry_run:
-            raise ValueError("--preview renders nothing: leave out --assemble, --only and --dry-run")
+        if a.assemble or a.only or a.dry_run or a.skip_existing:
+            raise ValueError("--preview renders nothing: leave out --assemble, --only, --skip-existing and --dry-run")
         build_batch_preview(a.spec, items, root=a.root, preview_px=a.preview_px, same_scale=not a.same_width,
                             width_mm=a.width_mm, dpi=a.dpi, contrast=a.contrast,
-                            contrast_channels=names(a.contrast_channels))
+                            contrast_channels=names(a.contrast_channels), **extra)
         return
     fmts = [_fmt(f) for f in a.format.split(",")] if a.format else None
     res = render_batch(a.spec, items, out_dir=a.output, root=a.root, formats=fmts, dpi=a.dpi, width_mm=a.width_mm,
                        same_scale=not a.same_width, only=names(a.only), stop_on_error=a.stop_on_error,
                        dry_run=a.dry_run, assemble=a.assemble, page_width_mm=a.page_width_mm,
-                       contrast=a.contrast, contrast_channels=names(a.contrast_channels))
+                       contrast=a.contrast, contrast_channels=names(a.contrast_channels), jobs=a.jobs,
+                       skip_existing=a.skip_existing, **extra)
     if a.dry_run:
         w = max(len(r.name) for r in res)
         for r in res:
@@ -273,7 +291,10 @@ def main(argv=None):
     p.add_argument("spec", help="figure spec saved in the composer (the template), or a batch JSON with template and items")
     p.add_argument("items", nargs="?", help="CSV / TSV / JSON, one figure per row: name, image, series, region, inset, "
                                             "mask, mask_offset, cells, sample, <channel>.min, <channel>.max")
-    p.add_argument("--regions", metavar="GEOJSON", help="one figure per polygon of this GeoJSON, on the template's image")
+    p.add_argument("--images", nargs="+", metavar="IMAGE", help="one figure per image, of the whole image (with --regions: "
+                                                                "of each polygon on each image)")
+    p.add_argument("--regions", metavar="GEOJSON", help="one figure per polygon of this GeoJSON, on the template's image "
+                                                        "or on each of --images; {stem} in the path is each image's name")
     p.add_argument("--region-names", help="comma-separated: only these polygons of --regions")
     p.add_argument("--vollmilch", metavar="OUT_DIR", help="one figure per sample of this vollmilch output folder")
     p.add_argument("--samples", help="comma-separated samples of --vollmilch (default: all)")
@@ -286,6 +307,11 @@ def main(argv=None):
                         "(one range from all regions together), matched (per image, at the percentiles the spec's "
                         "range has in its own region)")
     p.add_argument("--contrast-channels", help="comma-separated: the channels --contrast applies to (default all)")
+    p.add_argument("--rename", metavar="IMAGE=SPEC,...",
+                   help="channels named differently in some images, e.g. CD3e=CD3 (comma-separated pairs)")
+    p.add_argument("--crop-size", metavar="W,H", help="size in µm of the box around regions given as a point x,y")
+    p.add_argument("--jobs", type=int, default=1, help="figures rendered at the same time (default 1)")
+    p.add_argument("--skip-existing", action="store_true", help="leave out figures whose files are there already")
     p.add_argument("--same-width", action="store_true",
                    help="every figure as wide as the spec says (default: the same scale, µm per mm, for all figures)")
     p.add_argument("--only", help="comma-separated item names: render only these (e.g. the failed ones)")
