@@ -86,6 +86,9 @@ def cmd_compose(a):
     region = None
     if a.vollmilch:
         image, region, mask, tables = _vollmilch(a)
+        if a.region:  # --region wins over the sample's own region (its outline from meta.json)
+            log.info("region from %s instead of sample %s's own region", Path(a.region).name, a.sample)
+            region = None
     else:
         if not a.input:
             sys.exit("give an image (.ome.tif, .qptiff, .ome.zarr), a saved figure.json, or --vollmilch")
@@ -252,7 +255,8 @@ def main(argv=None):
     p.add_argument("--series", type=int, default=None,
                    help="image of a multi-image file (OME-TIFF ROIs/scenes, bioformats2raw series); default 0, "
                         "with --vollmilch the sample's series")
-    p.add_argument("--region", help="GeoJSON (QuPath annotations): the region to show")
+    p.add_argument("--region", help="GeoJSON (QuPath annotations): the region to show (with --vollmilch: instead of "
+                   "the sample's own region)")
     p.add_argument("--region-name", help="which annotation of --region (default: the first)")
     p.add_argument("--inset", help="GeoJSON: region for the zoomed-in inset (it can also be drawn in the composer)")
     p.add_argument("--inset-name", help="which annotation of --inset (default: the first)")
