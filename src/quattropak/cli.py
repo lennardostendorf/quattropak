@@ -176,16 +176,19 @@ def cmd_batch(a):
         if a.assemble or a.only or a.dry_run:
             raise ValueError("--preview renders nothing: leave out --assemble, --only and --dry-run")
         build_batch_preview(a.spec, items, root=a.root, preview_px=a.preview_px, same_scale=not a.same_width,
-                            width_mm=a.width_mm, dpi=a.dpi)
+                            width_mm=a.width_mm, dpi=a.dpi, contrast=a.contrast,
+                            contrast_channels=names(a.contrast_channels))
         return
     fmts = [_fmt(f) for f in a.format.split(",")] if a.format else None
     res = render_batch(a.spec, items, out_dir=a.output, root=a.root, formats=fmts, dpi=a.dpi, width_mm=a.width_mm,
                        same_scale=not a.same_width, only=names(a.only), stop_on_error=a.stop_on_error,
-                       dry_run=a.dry_run, assemble=a.assemble, page_width_mm=a.page_width_mm)
+                       dry_run=a.dry_run, assemble=a.assemble, page_width_mm=a.page_width_mm,
+                       contrast=a.contrast, contrast_channels=names(a.contrast_channels))
     if a.dry_run:
         w = max(len(r.name) for r in res)
         for r in res:
-            print(f"{r.name:<{w}}  {r.image}  {r.region}  {r.width_mm:g} mm" + "".join(f"\n    {n}" for n in r.notes))
+            print(f"{r.name:<{w}}  {r.image}  {r.region}  {r.width_mm:g} mm  {r.limits}"
+                  + "".join(f"\n    {n}" for n in r.notes))
         print(f"{len(res)} figures checked, nothing rendered")
         return
     failed = [r for r in res if r.status == "failed"]
@@ -269,7 +272,7 @@ def main(argv=None):
     p = sub.add_parser("batch", help="render one figure spec for many images and/or regions")
     p.add_argument("spec", help="figure spec saved in the composer (the template), or a batch JSON with template and items")
     p.add_argument("items", nargs="?", help="CSV / TSV / JSON, one figure per row: name, image, series, region, inset, "
-                                            "mask, mask_offset, cells, sample")
+                                            "mask, mask_offset, cells, sample, <channel>.min, <channel>.max")
     p.add_argument("--regions", metavar="GEOJSON", help="one figure per polygon of this GeoJSON, on the template's image")
     p.add_argument("--region-names", help="comma-separated: only these polygons of --regions")
     p.add_argument("--vollmilch", metavar="OUT_DIR", help="one figure per sample of this vollmilch output folder")
@@ -278,6 +281,11 @@ def main(argv=None):
     p.add_argument("--format", help="comma-separated: pdf,svg,png,tiff (default: from the spec)")
     p.add_argument("--dpi", type=int)
     p.add_argument("--width-mm", type=float, help="width of the widest figure (default: from the spec)")
+    p.add_argument("--contrast", choices=("fixed", "auto", "shared", "matched"), default="fixed",
+                   help="display ranges: fixed (the spec's, default), auto (per image, from its region), shared "
+                        "(one range from all regions together), matched (per image, at the percentiles the spec's "
+                        "range has in its own region)")
+    p.add_argument("--contrast-channels", help="comma-separated: the channels --contrast applies to (default all)")
     p.add_argument("--same-width", action="store_true",
                    help="every figure as wide as the spec says (default: the same scale, µm per mm, for all figures)")
     p.add_argument("--only", help="comma-separated item names: render only these (e.g. the failed ones)")

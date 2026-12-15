@@ -233,3 +233,76 @@ def test_preview_cli(data):
     assert not (data["dir"] / "figures").exists()          # nothing rendered
     with pytest.raises(SystemExit, match="renders nothing"):
         main(["batch", "figure.json", "--regions", "regions.geojson", "--preview", "--assemble"])
+
+
+def _scaled(path, f, seed=3):
+    """img.ome.tif's pixels times f (another acquisition with brighter or darker staining)."""
+    img = tifffile.imread("img.ome.tif").astype(np.float64) * f
+    tifffile.imwrite(path, np.clip(img, 0, 65535).astype(np.uint16), photometric="minisblack", ome=True,
+                     metadata={"axes": "CYX", "Channel": {"Name": ["DAPI", "CD3", "Ki67"]},
+                               "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
+
+
+def test_contrast_modes(data):
+    from quattropak.image import auto_range, channel_stats
+
+    template()
+    _scaled("bright.ome.tif", 2.0)
+    items = [{"name": "a", "image": "img.ome.tif"}, {"name": "b", "image": "bright.ome.tif"}]
+    lim = lambda bs: [[(c["min"], c["max"]) for c in b.spec["channels"]] for b in bs]  # noqa: E731
+    fixed = expand_batch("figure.json", items)
+    assert lim(fixed) == [[(0, 20000), (0, 30000)]] * 2
+    assert fixed[1].notes == [] and fixed[1].limits[1] == ("CD3", 0, 30000, "fixed")
+    tifffile.imwrite("flat.ome.tif", np.full((3, 50, 60), 400, np.uint16), photometric="minisblack", ome=True,
+                     metadata={"axes": "CYX", "Channel": {"Name": ["DAPI", "CD3", "Ki67"]},
+                               "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
+    flat = expand_batch("figure.json", [{"image": "flat.ome.tif", "DAPI.max": "300"}])[0]
+    assert "DAPI: 100% of the region at or above the white point (300)" in flat.notes
+    assert any(n.startswith("CD3: almost black") for n in flat.notes)
+    auto = expand_batch("figure.json", items, contrast="auto")
+    a, b = lim(auto)
+    assert b[0][1] == pytest.approx(2 * a[0][1], rel=0.01) and b[1][1] == pytest.approx(2 * a[1][1], rel=0.01)
+    st = channel_stats(tifffile.imread("img.ome.tif")[1])
+    assert a[1] == pytest.approx(auto_range(st), rel=0.02)      # the composer's auto rule
+    assert [x[3] for x in auto[0].limits] == ["auto", "auto"]
+    shared = expand_batch("figure.json", items, contrast="shared")
+    assert lim(shared)[0] == lim(shared)[1] and lim(shared)[0][1][1] > a[1][1]
+    # matched: the template's white point sits at some percentile of its own image; the bright image
+    # gets the value at that percentile, here twice the template's (CD3 30000 -> 60000)
+    matched = expand_batch("figure.json", items, contrast="matched")
+    m = lim(matched)
+    assert m[0] == [(0, 20000), (0, 30000)]          # the template's own image keeps its range
+    assert m[1][1][1] == pytest.approx(2 * m[0][1][1], rel=0.02)
+    # only some channels; one value given per item
+    part = expand_batch("figure.json", [items[0], {**items[1], "CD3.max": "45000"}], contrast="auto",
+                        contrast_channels=["DAPI"])
+    assert part[1].spec["channels"][1]["max"] == 45000 and part[1].limits[1][3] == "given"
+    assert part[0].spec["channels"][1]["max"] == 30000 and part[0].limits[0][3] == "auto"
+    with pytest.raises(BatchError, match="no channel 'Ki67'"):
+        expand_batch("figure.json", items, contrast="auto", contrast_channels=["Ki67"])
+    with pytest.raises(BatchError, match="CD3.min 'x' is not a number"):
+        expand_batch("figure.json", [{**items[0], "CD3.min": "x"}])
+    with pytest.raises(BatchError, match="max must be larger"):
+        expand_batch("figure.json", [{**items[0], "CD3.max": "-5"}])
+
+
+def test_contrast_cli_csv_legend_and_summary(data):
+    template()
+    _scaled("dim.ome.tif", 0.004)
+    (data["dir"] / "items.csv").write_text("name,image,CD3.max,dapi.MIN\n"
+                                           "a,img.ome.tif,25000,\nb,dim.ome.tif,,\n")
+    main(["batch", "figure.json", "items.csv"])
+    out = data["dir"] / "figures" / "fig"
+    rows = summary(out / "fig_batch.csv")
+    assert rows[0]["display_ranges"] == "DAPI 0-20000; CD3 0-25000 (given)"
+    assert "CD3: almost black" in rows[1]["notes"] and "DAPI: almost black" in rows[1]["notes"]
+    main(["batch", "figure.json", "items.csv", "--contrast", "auto", "--contrast-channels", "DAPI"])
+    leg = (out / "suppl" / "fig_b_legend.txt").read_text()
+    assert "Display ranges of DAPI: set for each image from its own region" in leg
+    assert "(auto)" in summary(out / "fig_batch.csv")[1]["display_ranges"]
+    (data["dir"] / "bad.csv").write_text("image,CD8.max\nimg.ome.tif,3\n")
+    with pytest.raises(SystemExit, match="no channel 'CD8'"):
+        main(["batch", "figure.json", "bad.csv"])
+    (data["dir"] / "bad2.csv").write_text("image,CD3.mean\nimg.ome.tif,3\n")
+    with pytest.raises(SystemExit, match="unknown column 'CD3.mean'"):
+        main(["batch", "figure.json", "bad2.csv"])

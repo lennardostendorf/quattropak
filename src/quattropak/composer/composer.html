@@ -1338,6 +1338,8 @@ async function selectItem(i) {
   const S = it.spec, keep = {};
   for (const k of ["blank_outside", "outline", "outline_color", "outline_width_pt"]) keep[k] = spec.region[k];
   spec.image = clone(S.image); spec.region = Object.assign(clone(S.region), keep); spec.arrows = clone(S.arrows);
+  const chs = spec.channels.concat(spec.extra_channels);   // display ranges set per image (batch --contrast, <channel>.max)
+  for (const [k, lo, hi] of it.limits || []) if (chs[k]) { chs[k].min = lo; chs[k].max = hi; }
   if (spec.inset) insetStash = clone(spec.inset);
   spec.inset = S.inset ? Object.assign(clone(insetStash || S.inset), { bbox_px: S.inset.bbox_px, source: S.inset.source }) : null;
   const files = c => c ? { mask: c.mask, tables: c.tables, sample: c.sample, id_column: c.id_column } : null;

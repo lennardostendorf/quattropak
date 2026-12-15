@@ -317,7 +317,7 @@ spec.channels[1].max = 12345; spec.labels.position = "left"; spec.region.outline
 await selectItem(1);
 rec.length = 0; await drawAll();
 out.second = { item: batchItem, image: M.image.name, region: spec.region.type, outline: spec.region.outline, inset: spec.inset,
-  max: spec.channels[1].max, labels: spec.labels.position, W: lastLay.W, ratio: batchRatio, cells: spec.cells,
+  max: spec.channels[1].max, dapiMax: spec.channels[0].max, labels: spec.labels.position, W: lastLay.W, ratio: batchRatio, cells: spec.cells,
   main: { w: rec[0].w, h: rec[0].h, rgb: Array.from(rec[0].rgb) }, header: $("hmeta").textContent };
 $("bPrev").onclick(); await new Promise((r) => setTimeout(r, 100)); await drawAll();
 out.back = { item: batchItem, region: spec.region.name, inset: spec.inset && spec.inset.bbox_px, cells: !!spec.cells };
@@ -339,8 +339,9 @@ def test_batch_preview_runs(data, tmp_path):
                     cells={"mask": {"path": "labels.tif"}, "tables": ["cells.csv"], "style": "outline"},
                     output={"basename": "fig", "width_mm": 100, "dpi": 100, "formats": ["png"]})
     save_spec(tpl, "figure.json")
-    (data["dir"] / "items.csv").write_text("image,region,inset\nimg.ome.tif,regions.geojson#R1,regions.geojson#zoom\n"
-                                           "other.ome.tif,full,\n")
+    (data["dir"] / "items.csv").write_text("image,region,inset,DAPI.max\n"
+                                           "img.ome.tif,regions.geojson#R1,regions.geojson#zoom,\n"
+                                           "other.ome.tif,full,,22222\n")
     out = build_batch_preview("figure.json", "items.csv", preview_px=120)
     assert out.name == "fig_preview.html"
     html = out.read_text()
@@ -364,11 +365,12 @@ def test_batch_preview_runs(data, tmp_path):
     assert s2["item"] == 1 and s2["image"] == "other.ome.tif" and s2["region"] == "full" and s2["inset"] is None
     assert s2["max"] == 12345 and s2["labels"] == "left" and s2["outline"] is True   # the look carries over
     assert s2["cells"] is None                     # this image has no cell files
+    assert s2["dapiMax"] == 22222 and items[1]["limits"] == [[0, 0, 22222]]   # its own DAPI range
     assert s2["ratio"] == pytest.approx(items[1]["width_ratio"]) and s2["ratio"] < 1   # same scale as the render
     assert s2["W"] == pytest.approx(100 * s2["ratio"]) and "2 of 2, other" in s2["header"]
     # the second figure's main panel is the composite of its own preview data
     pw, ph = items[1]["preview"]["w"], items[1]["preview"]["h"]
-    chans = [dict(c, max=12345) if c["name"] == "CD3" else c for c in normalize(tpl)["channels"]]
+    chans = [dict(c, max=12345) if c["name"] == "CD3" else dict(c, max=22222) for c in normalize(tpl)["channels"]]
     planes = [np.frombuffer(ch[f"b1:ch:{i}"], np.uint16).reshape(ph, pw).astype(np.float32) for i in (0, 1)]
     got = np.asarray(s2["main"]["rgb"], np.float32).reshape(s2["main"]["h"], s2["main"]["w"], 3)
     assert np.allclose(got, composite(planes, chans), atol=1e-5)
