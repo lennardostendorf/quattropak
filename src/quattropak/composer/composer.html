@@ -77,6 +77,7 @@ body:not(.basic) .basiconly{display:none}
 <div id="loading">Loading…</div>
 <header>
   <span id="logo" title="Quattropak">__LOGO_SVG__</span><h1>quattropak</h1>
+  <span id="batchNav" class="hidden"><button class="mini" id="bPrev" title="previous figure of the batch">◀</button><select id="batchSel" title="figure of the batch shown"></select><button class="mini" id="bNext" title="next figure of the batch">▶</button></span>
   <span class="meta" id="hmeta"></span>
   <span class="sp"></span>
   <button id="bLoad" title="Load a figure spec saved earlier">Load spec…</button>
@@ -201,9 +202,10 @@ const NUCLEAR = new Set(["dapi", "hoechst", "dna", "dna1", "dna2", "nuclei", "nu
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const clone = o => JSON.parse(JSON.stringify(o));
-const PX = M.image.pixel_size_um;
-const [RX0, RY0, RX1, RY1] = M.bbox;
-const RW = RX1 - RX0, RH = RY1 - RY0, PW = M.preview.w, PH = M.preview.h;
+// the image and region shown; a batch preview (M.batch) switches them with selectItem()
+let PX = M.image.pixel_size_um;
+let [RX0, RY0, RX1, RY1] = M.bbox;
+let RW = RX1 - RX0, RH = RY1 - RY0, PW = M.preview.w, PH = M.preview.h;
 const STORE = "quattropak:" + M.id;
 
 // ------------------------------------------------------------------ spec defaults (as spec.normalize)
@@ -244,11 +246,12 @@ async function chunk(key) {
   if (cache[key]) return cache[key];
   const meta = M.chunks[key];
   if (!meta) return null;
-  const el = document.getElementById("d:" + key);
+  const el = document.getElementById("d:" + (M.prefix || "") + key);
   const buf = await gunzip(b64(el.textContent.trim()));
   return (cache[key] = new TYPES[meta.dtype](buf));
 }
 const chIndex = name => M.image.channels.indexOf(name);
+const chanList = () => M.batch ? M.batch.channels : M.image.channels;   // a batch embeds only the template's channels
 
 // ------------------------------------------------------------------ helpers shared with Python (layout.py, render.py)
 function hexRgb(h) { h = h.replace("#", ""); if (h.length === 3) h = h.split("").map(c => c + c).join(""); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255); }
@@ -566,7 +569,7 @@ function percentile(sorted, q) {
 }
 
 // ------------------------------------------------------------------ cells
-const CM = M.cells;
+let CM = M.cells;
 const cellCol = name => (CM && CM.columns || []).find(c => c.name === name);
 function regionCells() {      // indices of the embedded cells drawn in the region
   const ins = cache["cells:inside"], n = CM.n || 0, out = [];
@@ -664,7 +667,8 @@ function warn(list) { $("warnings").innerHTML = list.map(t => `<div class="warn"
 async function drawAll() {
   await ensure();
   // without the main image, drawing an inset still needs it: show it while drawing
-  const s = (drawing && spec.panels.main === false) ? Object.assign({}, spec, { panels: Object.assign({}, spec.panels, { main: true }) }) : spec;
+  let s = (drawing && spec.panels.main === false) ? Object.assign({}, spec, { panels: Object.assign({}, spec.panels, { main: true }) }) : spec;
+  if (batchRatio !== 1) s = Object.assign({}, s, { output: Object.assign({}, s.output, { width_mm: +s.output.width_mm * batchRatio }) });
   const showMain = s.panels.main !== false, st = s.style, chans = s.channels, c = showMain ? s.cells : null;
   const view = new View(RW, RH, s.view.rotate, s.view.flip);
   mainView = view;
@@ -793,7 +797,7 @@ async function drawAll() {
     }
   }
   // inset; its data also feeds single-channel panels of the inset
-  const warnings = [];
+  const warnings = M.batch ? (M.batch.items[batchItem].notes || []).map(esc) : [];
   let sbInset = null, inPlanes = null, iw = 0, ih = 0, ipm = null, ilab = null;
   if (s.inset) {
     const rect = lay.inset, det = insetDetail();
@@ -1103,7 +1107,7 @@ function channelCard(ch, i, list, extra) {
     const top = sliderMax(ch.name), st = M.stats[ch.name];
     const d = document.createElement("div"); d.className = "chan" + (extra ? " extra" : "");
     const used = new Set(spec.channels.concat(spec.extra_channels).map(c => c.name));
-    const opts = M.image.channels.filter(n => n === ch.name || !used.has(n)).map(n => `<option${n === ch.name ? " selected" : ""}>${esc(n)}</option>`).join("");
+    const opts = chanList().filter(n => n === ch.name || !used.has(n)).map(n => `<option${n === ch.name ? " selected" : ""}>${esc(n)}</option>`).join("");
     d.innerHTML = `<div class="row">${extra ? '<span class="grey" title="grey"></span>' : `<input type="color" class="col" value="${ch.color}">`}<select class="name" title="${esc(ch.name)}: choose another marker to show in its place${extra ? "" : ", in the same colour"}">${opts}</select>
       <button class="mini mv${extra ? "" : " adv"}" title="${extra ? "move into the coloured image" : "show only as a grey panel"}">${extra ? "→ colour" : "→ grey"}</button>
       <button class="mini up" title="move up">↑</button><button class="mini dn" title="move down">↓</button><button class="mini x" title="remove">×</button></div>
@@ -1146,7 +1150,7 @@ function channelCard(ch, i, list, extra) {
 }
 function otherNames() {   // channels not in the figure yet that match the filter, as listed on the board
   const f = $("filter").value.trim().toLowerCase(), shown = new Set(spec.channels.concat(spec.extra_channels).map(c => c.name));
-  return M.image.channels.filter(name => !shown.has(name) && !(f && !name.toLowerCase().includes(f)));
+  return chanList().filter(name => !shown.has(name) && !(f && !name.toLowerCase().includes(f)));
 }
 function buildOthers() {
   const names = otherNames(), filtered = $("filter").value.trim() !== "";
@@ -1310,12 +1314,61 @@ function changed(rebuildChannels) {
 function cleanSpec() {
   const s = clone(spec);
   s.quattropak = M.version;
+  if (M.batch) {   // the template again: its own image, region, inset, arrows and cell files
+    const T = M.batch.template;
+    for (const k of ["image", "region", "inset", "arrows"]) s[k] = clone(T[k]);
+    if (T.region) for (const k of ["blank_outside", "outline", "outline_color", "outline_width_pt"]) s.region[k] = spec.region[k];
+    if (s.inset && spec.inset) for (const k of ["placement", "size", "box_color", "box_width_pt", "connectors", "scalebar_um"]) s.inset[k] = spec.inset[k];
+    if (!s.cells && cellsHidden) s.cells = clone(cellsStash);
+    if (s.cells && T.cells) for (const k of ["mask", "tables", "sample", "id_column"]) s.cells[k] = clone(T.cells[k]);
+    if (s.cells && !T.cells) s.cells = null;
+  }
   return s;
+}
+
+// ------------------------------------------------------------------ batch preview: one item after the other
+let batchItem = 0, batchRatio = 1, insetStash = null, cellsHidden = false;
+async function selectItem(i) {
+  const B = M.batch, it = B.items[i];
+  batchItem = i;
+  for (const k of ["image", "bbox", "preview", "rings", "stats", "auto", "chunks", "detail", "cells", "prefix"]) M[k] = it[k];
+  PX = M.image.pixel_size_um; [RX0, RY0, RX1, RY1] = M.bbox; RW = RX1 - RX0; RH = RY1 - RY0; PW = M.preview.w; PH = M.preview.h;
+  CM = M.cells; batchRatio = it.width_ratio || 1;
+  for (const k in cache) delete cache[k];
+  const S = it.spec, keep = {};
+  for (const k of ["blank_outside", "outline", "outline_color", "outline_width_pt"]) keep[k] = spec.region[k];
+  spec.image = clone(S.image); spec.region = Object.assign(clone(S.region), keep); spec.arrows = clone(S.arrows);
+  if (spec.inset) insetStash = clone(spec.inset);
+  spec.inset = S.inset ? Object.assign(clone(insetStash || S.inset), { bbox_px: S.inset.bbox_px, source: S.inset.source }) : null;
+  const files = c => c ? { mask: c.mask, tables: c.tables, sample: c.sample, id_column: c.id_column } : null;
+  if (!S.cells) {          // no cell files for this figure: cells are hidden while it is shown
+    if (spec.cells) { cellsStash = clone(spec.cells); cellsHidden = true; }
+    spec.cells = null;
+  } else if (cellsHidden) { spec.cells = clone(cellsStash); cellsHidden = false; }
+  if (spec.cells && S.cells) Object.assign(spec.cells, clone(files(S.cells)));
+  if (cellsStash && S.cells) Object.assign(cellsStash, clone(files(S.cells)));
+  $("batchSel").value = String(i);
+  $("hmeta").textContent = headerText();
+  await ensure();
+  changed(true);
+}
+function headerText() {
+  const b = M.batch ? `batch ${M.batch.name}: ${batchItem + 1} of ${M.batch.items.length}, ${M.batch.items[batchItem].name} · ` : "";
+  return `${b}${M.image.name} · ${spec.region.name ? spec.region.name + " · " : ""}${(RW * PX).toFixed(0)} × ${(RH * PX).toFixed(0)} µm · ${M.image.channels.length} channels · ${PX} µm/px · preview ${PW} × ${PH} px · v${M.version}`;
+}
+if (M.batch) {
+  $("batchNav").classList.remove("hidden");
+  $("batchSel").innerHTML = M.batch.items.map((it, i) => `<option value="${i}">${esc(it.name)} (${esc(it.where)})</option>`).join("");
+  $("batchSel").onchange = e => selectItem(+e.target.value);
+  $("bPrev").onclick = () => selectItem((batchItem + M.batch.items.length - 1) % M.batch.items.length);
+  $("bNext").onclick = () => selectItem((batchItem + 1) % M.batch.items.length);
+  for (const id of ["bDraw", "bArrow"]) { $(id).disabled = true; $(id).title = "in a batch, insets and arrows come from each item (the batch file), not from here"; }
+  $("bSave").title = "Download the template spec with these settings; render the batch again with quattropak batch";
 }
 function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
 $("bSave").onclick = () => download((spec.output.basename || "figure") + ".json", new Blob([JSON.stringify(cleanSpec(), null, 1) + "\n"], { type: "application/json" }));
 $("bPng").onclick = () => fig.toBlob(b => download((spec.output.basename || "figure") + "_preview.png", b));
-$("bReset").onclick = () => { if (confirm("Discard your changes and go back to the composer's starting settings?")) { spec = clone(BASE); cellsStash = cellsInit(); changed(true); } };
+$("bReset").onclick = () => { if (confirm("Discard your changes and go back to the composer's starting settings?")) { spec = clone(BASE); cellsStash = cellsInit(); if (M.batch) selectItem(batchItem); changed(true); } };
 $("bLoad").onclick = () => $("fLoad").click();
 $("fLoad").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -1328,6 +1381,7 @@ $("fLoad").onchange = async e => {
     s.image = spec.image; s.region = Object.assign(clone(spec.region), { blank_outside: s.region.blank_outside, outline: s.region.outline, outline_color: s.region.outline_color, outline_width_pt: s.region.outline_width_pt });
     if (s.cells && !CM) { notes.push("it has cell settings, but this composer has no cell data: they are kept but not shown"); }
     spec = s;
+    if (M.batch) await selectItem(batchItem);
     changed(true);
     if (notes.length) alert("Loaded. Note: " + notes.join("; ") + ".");
   } catch (err) { alert("Could not load " + f.name + ": " + err.message); }
@@ -1338,9 +1392,10 @@ $("fLoad").onchange = async e => {
 (async function start() {
   try {
     const stored = localStorage.getItem(STORE);
-    if (stored) { const s = withDefaults(JSON.parse(stored)); if (s.image && s.image.path === spec.image.path && (s.image.series || 0) === (spec.image.series || 0)) spec = s; }
+    if (stored) { const s = withDefaults(JSON.parse(stored)); if (M.batch || (s.image && s.image.path === spec.image.path && (s.image.series || 0) === (spec.image.series || 0))) spec = s; }
   } catch (e) { /* ignore broken or blocked storage */ }
-  $("hmeta").textContent = `${M.image.name} · ${spec.region.name ? spec.region.name + " · " : ""}${(RW * PX).toFixed(0)} × ${(RH * PX).toFixed(0)} µm · ${M.image.channels.length} channels · ${PX} µm/px · preview ${PW} × ${PH} px · v${M.version}`;
+  if (M.batch) await selectItem(0);
+  $("hmeta").textContent = headerText();
   try { advanced = localStorage.getItem(UI_STORE) === "1"; } catch (e) { /* storage unavailable */ }
   await ensure();
   buildChannels(); syncControls(); setAdvanced(advanced);

@@ -67,6 +67,7 @@ globalThis.document = {
   body: stub("body"),
 };
 globalThis.window = globalThis;
+if (!globalThis.addEventListener) globalThis.addEventListener = () => {};   // Node has none (Deno does)
 globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
 globalThis.ResizeObserver = class { observe() {} };
 globalThis.alert = () => {}; globalThis.confirm = () => true;
@@ -298,3 +299,84 @@ def test_composer_runs(data, tmp_path):
     py = legend_info(s, reg)
     assert py["ticks"] == r["legendMarker"]["ticks"]
     assert np.allclose(r["vrange"], py["range"], rtol=1e-3)
+
+
+BATCH_TEST = r"""
+const rec = [];
+const _tc = toCanvas;
+toCanvas = (rgb, w, h) => { rec.push({ w, h, rgb }); return _tc(rgb, w, h); };
+for (let i = 0; i < 300 && !lastLay; i++) await new Promise((r) => setTimeout(r, 20));
+if (!lastLay) throw new Error("composer did not start");
+await new Promise((r) => setTimeout(r, 50));
+const out = { errors: [] };
+out.first = { item: batchItem, image: M.image.name, region: spec.region.name, inset: spec.inset && spec.inset.placement,
+  W: lastLay.W, channels: chanList(), cells: !!spec.cells };
+// the look is changed while the first figure is shown ...
+spec.channels[1].max = 12345; spec.labels.position = "left"; spec.region.outline = true;
+// ... and stays when the next figure is shown, with that figure's own image, region and inset
+await selectItem(1);
+rec.length = 0; await drawAll();
+out.second = { item: batchItem, image: M.image.name, region: spec.region.type, outline: spec.region.outline, inset: spec.inset,
+  max: spec.channels[1].max, labels: spec.labels.position, W: lastLay.W, ratio: batchRatio, cells: spec.cells,
+  main: { w: rec[0].w, h: rec[0].h, rgb: Array.from(rec[0].rgb) }, header: $("hmeta").textContent };
+$("bPrev").onclick(); await new Promise((r) => setTimeout(r, 100)); await drawAll();
+out.back = { item: batchItem, region: spec.region.name, inset: spec.inset && spec.inset.bbox_px, cells: !!spec.cells };
+out.saved = cleanSpec();
+out.drawDisabled = $("bDraw").disabled && $("bArrow").disabled;
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(_js_runtime() is None, reason="needs deno or node")
+def test_batch_preview_runs(data, tmp_path):
+    """quattropak batch --preview: one composer for every figure of a batch."""
+    from conftest import base_spec, make_image
+    from quattropak.batch import build_batch_preview
+    from quattropak.spec import save_spec
+
+    make_image(data["dir"] / "other.ome.tif", h=200, w=250, px=0.25, seed=3)
+    tpl = base_spec(inset={"bbox_px": [10, 10, 60, 60], "placement": "top-right"},
+                    cells={"mask": {"path": "labels.tif"}, "tables": ["cells.csv"], "style": "outline"},
+                    output={"basename": "fig", "width_mm": 100, "dpi": 100, "formats": ["png"]})
+    save_spec(tpl, "figure.json")
+    (data["dir"] / "items.csv").write_text("image,region,inset\nimg.ome.tif,regions.geojson#R1,regions.geojson#zoom\n"
+                                           "other.ome.tif,full,\n")
+    out = build_batch_preview("figure.json", "items.csv", preview_px=120)
+    assert out.name == "fig_preview.html"
+    html = out.read_text()
+    man = json.loads(re.search(r"const M = (\{.*?\});\n", html, re.S).group(1))
+    ch = _chunks(html)
+    assert "b0:ch:0" in ch and "b1:ch:1" in ch and "b0:ch:2" not in ch   # only the template's channels (not Ki67)
+    assert "b0:in:0" in ch and "b1:in:0" not in ch and "b0:lab" in ch
+    items = man["batch"]["items"]
+    assert [i["name"] for i in items] == ["img_R1", "other"] and man["batch"]["channels"] == ["DAPI", "CD3"]
+    script = re.search(r'<script>\n("use strict";.*)</script>', html, re.S).group(1)
+    data_map = {f"d:{k}": v for k, v in re.findall(r'id="d:([^"]+)">([^<]*)</script>', html)}
+    js = STUB.replace("__DATA__", json.dumps(data_map)) + script.replace('"use strict";', "", 1) + BATCH_TEST
+    f = tmp_path / "run.mjs"
+    f.write_text(js)
+    res = subprocess.run([*_js_runtime(), str(f)], capture_output=True, text=True, timeout=120)
+    assert res.returncode == 0, res.stderr[-3000:]
+    r = json.loads(res.stdout.strip().splitlines()[-1])
+    assert r["first"] == {"item": 0, "image": "img.ome.tif", "region": "R1", "inset": "top-right",
+                          "W": pytest.approx(100), "channels": ["DAPI", "CD3"], "cells": True}
+    s2 = r["second"]
+    assert s2["item"] == 1 and s2["image"] == "other.ome.tif" and s2["region"] == "full" and s2["inset"] is None
+    assert s2["max"] == 12345 and s2["labels"] == "left" and s2["outline"] is True   # the look carries over
+    assert s2["cells"] is None                     # this image has no cell files
+    assert s2["ratio"] == pytest.approx(items[1]["width_ratio"]) and s2["ratio"] < 1   # same scale as the render
+    assert s2["W"] == pytest.approx(100 * s2["ratio"]) and "2 of 2, other" in s2["header"]
+    # the second figure's main panel is the composite of its own preview data
+    pw, ph = items[1]["preview"]["w"], items[1]["preview"]["h"]
+    chans = [dict(c, max=12345) if c["name"] == "CD3" else c for c in normalize(tpl)["channels"]]
+    planes = [np.frombuffer(ch[f"b1:ch:{i}"], np.uint16).reshape(ph, pw).astype(np.float32) for i in (0, 1)]
+    got = np.asarray(s2["main"]["rgb"], np.float32).reshape(s2["main"]["h"], s2["main"]["w"], 3)
+    assert np.allclose(got, composite(planes, chans), atol=1e-5)
+    assert r["back"] == {"item": 0, "region": "R1", "inset": [100, 100, 180, 160], "cells": True}
+    # saving gives the template again, with the new look: it renders the batch as before
+    saved = normalize(r["saved"])
+    assert saved["image"]["path"] == "img.ome.tif" and saved["region"]["type"] == "full"
+    assert saved["region"]["outline"] is True and saved["inset"]["bbox_px"] == [10, 10, 60, 60]
+    assert saved["cells"]["mask"]["path"] == "labels.tif" and saved["cells"]["style"] == "outline"
+    assert saved["channels"][1]["max"] == 12345 and saved["output"]["basename"] == "fig"
+    assert r["drawDisabled"] is True

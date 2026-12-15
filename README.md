@@ -127,6 +127,7 @@ quattropak batch figure.json --regions regions.geojson --region-names A1,B2
 quattropak batch figure.json --vollmilch vollmilch_out            # one figure per sample (--samples S1,S2 for some)
 quattropak batch figure.json items.csv                            # anything else: one row per figure
 quattropak batch figure.json items.csv --dry-run                  # check every row and list the figures
+quattropak batch figure.json items.csv --preview                  # look at every figure in one composer first
 ```
 
 `items.csv` (or `.tsv`) has one row per figure; only `image` is needed:
@@ -144,6 +145,8 @@ p7,data/p7.ome.tif,,full,,,,,
 - `name`: the file name; by default `<image>_<region>`, or just the region name when every row shows the same image.
 - Every channel of the spec must be in each image (by name). Display ranges are the spec's, the same for every figure.
 - A JSON list of objects with the same keys works too, and can give arrows per item (`"arrows": [{"x": .., "y": ..}]`); so does one file `{"template": "figure.json", "items": [...]}`, rendered with `quattropak batch batch.json`.
+
+**Check first:** `quattropak batch figure.json items.csv --preview` renders nothing and writes `fig3_preview.html` next to the spec: the composer with the spec's settings and every figure of the batch, chosen in the list at the top (◀ ▶ step through them). Each figure shows its own image, region, inset and cells, at the width it will be rendered at; notes for a figure (for example, a cut region) appear below the preview. Changes to channels, display ranges, names and layout apply to every figure. *Save figure.json* then saves the spec again (with its own image and region), ready for `quattropak batch`. Only the spec's channels are embedded (`--preview-px`, default 600, sets the preview size), and *Draw inset* and *Place arrows* are switched off, since insets and arrows come from each row of the batch.
 
 All figures of a batch are printed at the same scale (µm per mm), so they can be compared: the region that needs the most room gets the spec's width (or `--width-mm`), smaller regions get narrower figures, and an automatic scale bar gets one length for all. `--same-width` makes every figure as wide as the spec says instead.
 

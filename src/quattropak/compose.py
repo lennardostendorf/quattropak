@@ -68,7 +68,10 @@ def initial_spec(img, image_path, region, channels=None, inset=None, cells=None,
 def build_composer(image_path=None, out_path=None, region_geojson=None, region_name=None, inset_geojson=None,
                    inset_name=None, mask_path=None, mask_offset=None, tables=(), id_column=None, sample=None,
                    channels=None, spec=None, spec_path=None, preview_px=1000, root=None, region=None,
-                   series=0) -> Path:
+                   series=0, key_prefix="", embed=None, parts=False):
+    """Write the composer for an image (and region, inset, cells) or a saved spec; returns its path.
+    For `quattropak batch --preview`: parts=True returns (manifest, data scripts) instead of writing,
+    key_prefix keeps the data of several items apart, embed (channel names) embeds only those."""
     t0 = time.time()
     from .spec import resolve_path
 
@@ -114,12 +117,14 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
     def add(key, arr):
         meta, b64 = _chunk(arr)
         chunks[key] = meta
-        scripts.append(f'<script type="application/octet-stream" id="d:{key}">{b64}</script>')
+        scripts.append(f'<script type="application/octet-stream" id="d:{key_prefix}{key}">{b64}</script>')
 
     stats, autos = {}, {}
     big = rw * rh > 25_000_000  # very large regions: statistics from a 4x preview, not every pixel
     sshape = preview_shape(rw, rh, 4 * preview_px) if big else None
-    for ci, name in enumerate(img.channel_names):
+    keep = [ci for ci, n in enumerate(img.channel_names) if embed is None or n in embed]
+    for ci in keep:
+        name = img.channel_names[ci]
         a = img.read(ci, bbox, sshape)
         st = channel_stats(a[polygon_mask(geom, bbox, a.shape)] if geom is not None else a)
         stats[name] = st
@@ -138,7 +143,7 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
         ib = [max(0, int(inset["bbox_px"][0])), max(0, int(inset["bbox_px"][1])),
               min(W, int(inset["bbox_px"][2])), min(H, int(inset["bbox_px"][3]))]
         dh, dw = preview_shape(ib[2] - ib[0], ib[3] - ib[1], max(preview_px, 800))
-        for ci in range(img.n_channels):
+        for ci in keep:
             add(f"in:{ci}", _preview_dtype(img.read(ci, ib, (dh, dw)), img.dtype))
         if geom is not None:
             add("in:pmask", polygon_mask(geom, ib, (dh, dw)).astype(np.uint8))
@@ -239,21 +244,30 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
         "image": {"name": image_label(image_path, series), **img.describe()},
         "bbox": bbox, "preview": {"w": pw, "h": ph}, "rings": rings,
         "stats": stats, "auto": autos, "chunks": chunks, "detail": detail, "cells": cells_meta, "cells_init": cells_init,
-        "cmaps": cmaps, "defaults": DEFAULTS, "arrow_colors": list(ARROW_COLORS), "spec": spec,
+        "cmaps": cmaps, "defaults": DEFAULTS, "arrow_colors": list(ARROW_COLORS), "spec": spec, "prefix": key_prefix,
     }
-    tpl = resources.files("quattropak").joinpath("composer/composer.html").read_text(encoding="utf-8")
+    img.close()
+    if parts:
+        return manifest, scripts
     title = f"quattropak · {image_label(image_path, series)}" + (f" · {region.get('name')}" if region.get("name") else "")
+    out_path = Path(out_path) if out_path else Path(f"{image_stem(image_path, series)}_composer.html")
+    write_composer(manifest, scripts, title, out_path)
+    log.info("composer written: %s (%.1f MB, %.0f s). Open it in a browser.", out_path, out_path.stat().st_size / 1e6,
+             time.time() - t0)
+    return out_path
+
+
+def write_composer(manifest: dict, scripts: list, title: str, out_path) -> Path:
+    """The composer page: its template with the manifest and the data scripts filled in."""
+    tpl = resources.files("quattropak").joinpath("composer/composer.html").read_text(encoding="utf-8")
     html = (tpl.replace("__TITLE__", title.replace("<", "&lt;"))
                .replace("/*__MANIFEST__*/null", json.dumps(manifest, allow_nan=False).replace("</", "<\\/"))
                .replace("<!--__DATA__-->", "\n".join(scripts)))
     logo = resources.files("quattropak").joinpath("assets/logo.svg").read_text(encoding="utf-8")
     html = (html.replace("__LOGO_SVG__", logo)
                 .replace("__FAVICON__", "data:image/svg+xml;base64," + base64.b64encode(logo.encode()).decode()))
-    out_path = Path(out_path) if out_path else Path(f"{image_stem(image_path, series)}_composer.html")
+    out_path = Path(out_path)
     out_path.write_text(html, encoding="utf-8")
-    img.close()
-    log.info("composer written: %s (%.1f MB, %.0f s). Open it in a browser.", out_path, out_path.stat().st_size / 1e6,
-             time.time() - t0)
     return out_path
 
 
