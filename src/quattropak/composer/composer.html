@@ -251,7 +251,7 @@ async function chunk(key) {
   return (cache[key] = new TYPES[meta.dtype](buf));
 }
 const chIndex = name => M.image.channels.indexOf(name);
-const chanList = () => M.batch ? M.batch.channels : M.image.channels;   // a batch embeds only the template's channels
+const chanList = () => M.batch ? M.batch.items[batchItem].names : M.image.channels;   // a batch embeds only the template's channels
 
 // ------------------------------------------------------------------ helpers shared with Python (layout.py, render.py)
 function hexRgb(h) { h = h.replace("#", ""); if (h.length === 3) h = h.split("").map(c => c + c).join(""); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255); }
@@ -1316,6 +1316,7 @@ function cleanSpec() {
   s.quattropak = M.version;
   if (M.batch) {   // the template again: its own image, region, inset, arrows and cell files
     const T = M.batch.template;
+    for (const c of s.channels.concat(s.extra_channels)) c.name = toTemplate(c.name);
     for (const k of ["image", "region", "inset", "arrows"]) s[k] = clone(T[k]);
     if (T.region) for (const k of ["blank_outside", "outline", "outline_color", "outline_width_pt"]) s.region[k] = spec.region[k];
     if (s.inset && spec.inset) for (const k of ["placement", "size", "box_color", "box_width_pt", "connectors", "scalebar_um"]) s.inset[k] = spec.inset[k];
@@ -1328,6 +1329,10 @@ function cleanSpec() {
 
 // ------------------------------------------------------------------ batch preview: one item after the other
 let batchItem = 0, batchRatio = 1, insetStash = null, cellsHidden = false;
+function toTemplate(name) {   // a channel's name in the template, from its name in any item's image (--rename)
+  for (const it of M.batch.items) { const k = (it.names || []).indexOf(name); if (k >= 0) return M.batch.channels[k]; }
+  return name;
+}
 async function selectItem(i) {
   const B = M.batch, it = B.items[i];
   batchItem = i;
@@ -1339,6 +1344,7 @@ async function selectItem(i) {
   for (const k of ["blank_outside", "outline", "outline_color", "outline_width_pt"]) keep[k] = spec.region[k];
   spec.image = clone(S.image); spec.region = Object.assign(clone(S.region), keep); spec.arrows = clone(S.arrows);
   const chs = spec.channels.concat(spec.extra_channels);   // display ranges set per image (batch --contrast, <channel>.max)
+  for (const c of chs) { const t = toTemplate(c.name); const k = M.batch.channels.indexOf(t); if (k >= 0 && it.names && it.names[k]) c.name = it.names[k]; }   // --rename
   for (const [k, lo, hi] of it.limits || []) if (chs[k]) { chs[k].min = lo; chs[k].max = hi; }
   if (spec.inset) insetStash = clone(spec.inset);
   spec.inset = S.inset ? Object.assign(clone(insetStash || S.inset), { bbox_px: S.inset.bbox_px, source: S.inset.source }) : null;
