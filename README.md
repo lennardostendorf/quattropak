@@ -143,8 +143,20 @@ p7,data/p7.ome.tif,,full,,,,,
 - `inset`: a box or `file.geojson#Name`. A row without one has no inset, even if the spec has one.
 - `mask`, `mask_offset`, `cells` (several tables separated by `;`), `sample`: the cell files of that image. On the spec's own image, the spec's cell files are used when the row gives none. Arrows stay only on the spec's own image.
 - `name`: the file name; by default `<image>_<region>`, or just the region name when every row shows the same image.
-- Every channel of the spec must be in each image (by name). Display ranges are the spec's, the same for every figure.
+- Every channel of the spec must be in each image (by name).
+- `<channel>.min`, `<channel>.max` (e.g. a column `CD3.max`): that channel's display range for this row only.
 - A JSON list of objects with the same keys works too, and can give arrows per item (`"arrows": [{"x": .., "y": ..}]`); so does one file `{"template": "figure.json", "items": [...]}`, rendered with `quattropak batch batch.json`.
+
+**Display ranges** are the spec's, the same for every figure, unless `--contrast` says otherwise:
+
+| `--contrast` | display range of each figure | for |
+|---|---|---|
+| `fixed` (default) | the spec's | images of one run (CODEX, MELC): intensities can be compared |
+| `auto` | from its own region, by the composer's *auto* rule | images whose intensities cannot be compared |
+| `shared` | one range for all figures, by the *auto* rule on the pixels of all regions together | a common range without setting it by hand |
+| `matched` | each image at the percentiles the spec's range has in the spec's own region | the look chosen in the composer, on images with other intensity scales |
+
+`--contrast-channels DAPI` applies the mode to those channels only (e.g. a nuclear stain that varies between runs); the others stay fixed. The statistics come from each region read at up to 1000 px on its long side. Every row is also checked for channels that are largely saturated (more than 5 % of the region at or above the white point) or almost black, and those notes are listed with the row, in `fig3_batch.csv` (which also gives every figure's display ranges) and in the preview. A range set per image is described in that figure's legend file.
 
 **Check first:** `quattropak batch figure.json items.csv --preview` renders nothing and writes `fig3_preview.html` next to the spec: the composer with the spec's settings and every figure of the batch, chosen in the list at the top (◀ ▶ step through them). Each figure shows its own image, region, inset and cells, at the width it will be rendered at; notes for a figure (for example, a cut region) appear below the preview. Changes to channels, display ranges, names and layout apply to every figure. *Save figure.json* then saves the spec again (with its own image and region), ready for `quattropak batch`. Only the spec's channels are embedded (`--preview-px`, default 600, sets the preview size), and *Draw inset* and *Place arrows* are switched off, since insets and arrows come from each row of the batch.
 
