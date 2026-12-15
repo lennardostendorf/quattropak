@@ -138,3 +138,21 @@ def test_vollmilch_sample_series(data):
     main(["compose", "--vollmilch", str(data["dir"]), "--sample", "multi_ROI_B", "--preview-px", "200"])
     man = json.loads(re.search(r"const M = (\{.*?\});\n", (data["dir"] / "multi_s2_composer.html").read_text(), re.S).group(1))
     assert man["spec"]["image"]["series"] == 2 and man["image"]["channels"] == NAMES[::-1]
+
+
+def test_vollmilch_sample_with_region(data):
+    """--region with --vollmilch shows that region, not the sample's whole region."""
+    sd = data["dir"] / "vollmilch_out" / "samples" / "S1"
+    sd.mkdir(parents=True)
+    (sd / "meta.json").write_text(json.dumps({
+        "sample": "S1", "image": "img", "name": "S1", "complete": True, "bbox": [20, 280, 30, 370],
+        "image_path": str(data["dir"] / "img.ome.tif"),
+        "geometry": {"type": "Polygon", "coordinates": [[[30, 20], [370, 20], [370, 280], [30, 280], [30, 20]]]}}))
+    tifffile.imwrite(sd / "cell_labels.tif", data["lab"][20:280, 30:370])
+    main(["compose", "--vollmilch", str(data["dir"]), "--sample", "S1", "--region", "regions.geojson",
+          "--region-name", "zoom", "--preview-px", "200"])
+    man = json.loads(re.search(r"const M = (\{.*?\});\n", (data["dir"] / "img_composer.html").read_text(), re.S).group(1))
+    assert man["spec"]["region"]["name"] == "zoom" and man["spec"]["region"]["bbox_px"] == [100, 100, 180, 160]
+    main(["compose", "--vollmilch", str(data["dir"]), "--sample", "S1", "--preview-px", "200"])
+    man = json.loads(re.search(r"const M = (\{.*?\});\n", (data["dir"] / "img_composer.html").read_text(), re.S).group(1))
+    assert man["spec"]["region"]["name"] == "S1" and man["spec"]["region"]["bbox_px"] == [30, 20, 370, 280]

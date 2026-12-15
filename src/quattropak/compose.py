@@ -108,7 +108,8 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
     x0, y0, x1, y1 = bbox
     rw, rh = x1 - x0, y1 - y0
     ph, pw = preview_shape(rw, rh, preview_px)
-    log.info("region %d x %d px -> preview %d x %d px, %d channels", rw, rh, pw, ph, img.n_channels)
+    log.info("region %s (%s) %d x %d px -> preview %d x %d px, %d channels", region.get("name") or "whole image",
+             region["type"], rw, rh, pw, ph, img.n_channels)
 
     pmask = polygon_mask(geom, bbox, (ph, pw)) if geom is not None else None
     scripts = []
