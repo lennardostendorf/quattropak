@@ -156,3 +156,23 @@ def test_vollmilch_sample_with_region(data):
     main(["compose", "--vollmilch", str(data["dir"]), "--sample", "S1", "--preview-px", "200"])
     man = json.loads(re.search(r"const M = (\{.*?\});\n", (data["dir"] / "img_composer.html").read_text(), re.S).group(1))
     assert man["spec"]["region"]["name"] == "S1" and man["spec"]["region"]["bbox_px"] == [30, 20, 370, 280]
+
+
+def test_preview_size_from_budget(data):
+    from quattropak.compose import auto_preview_px
+
+    assert auto_preview_px(1200, 1000, 50) == 1200                 # small region: full resolution
+    assert 1400 < auto_preview_px(1880, 1695, 50) < 1880           # 2 Mpx per channel
+    assert auto_preview_px(13642, 3197, 50) == 2921                # long thin region: 2 Mpx per channel
+    assert auto_preview_px(40000, 30000, 200) == 1000              # never below 1000 px
+    assert auto_preview_px(8000, 8000, 3) == int(8000 * (6e6 / 64e6) ** 0.5)  # at most 6 Mpx per channel
+
+    def preview(*args):
+        main(["compose", "img.ome.tif", *args])
+        man = json.loads(re.search(r"const M = (\{.*?\});\n", (data["dir"] / "img_composer.html").read_text(), re.S).group(1))
+        return man["preview"]["w"], man["preview"]["h"]
+
+    assert preview() == (400, 300)                                 # 3 x 0.12 Mpx fits: full resolution
+    assert preview("--preview-budget", "0.09") == (400, 300)       # over budget, but never below 1000 px
+    assert preview("--preview-px", "100") == (100, 75)
+    assert preview("--region", "regions.geojson", "--region-name", "zoom", "--preview-px", "full") == (80, 60)

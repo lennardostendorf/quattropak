@@ -72,12 +72,21 @@ def _vollmilch(a):
     return v["image"], v["region"], a.mask or v["mask"], v["tables"]
 
 
+def _preview_px(v: str):
+    if v.strip().lower() == "full":
+        return "full"
+    n = int(v)
+    if n < 1:
+        raise argparse.ArgumentTypeError("--preview-px must be a positive number or 'full'")
+    return n
+
+
 def cmd_compose(a):
     from .compose import build_composer
     from .image import image_stem
     from .spec import load_spec
 
-    kw = dict(preview_px=a.preview_px, root=a.root)
+    kw = dict(preview_px=a.preview_px, preview_budget=a.preview_budget, root=a.root)
     if a.input and a.input.lower().endswith(".json"):
         spec = load_spec(a.input)
         out = a.output or str(Path(a.input).with_suffix(".html"))
@@ -267,7 +276,12 @@ def main(argv=None):
     p.add_argument("--sample", help="keep only this sample's rows (tables with a sample column; --vollmilch sample)")
     p.add_argument("--channels", help="comma-separated channels to start with (default: nuclear stain + 2)")
     p.add_argument("--vollmilch", metavar="OUT_DIR", help="vollmilch output folder: image, region, mask and cell tables of --sample")
-    p.add_argument("--preview-px", type=int, default=1000, help="long side of the preview in the composer (default 1000)")
+    p.add_argument("--preview-px", type=_preview_px, help="long side of the preview in the composer, or 'full' for full "
+                   "resolution (default: from --preview-budget)")
+    p.add_argument("--preview-budget", type=float, default=100, metavar="MPX",
+                   help="without --preview-px: million pixels of all channels of the preview together (default 100). "
+                        "A region that fits is embedded at full resolution, a larger one reduced to fit (at least "
+                        "1000 px on the long side)")
     p.add_argument("--root", help="folder to find relative paths of a spec in")
     p.set_defaults(func=cmd_compose)
 

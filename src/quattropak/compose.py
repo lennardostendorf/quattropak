@@ -41,6 +41,19 @@ def preview_shape(w: int, h: int, max_px: int):
     return max(1, int(round(h / f))), max(1, int(round(w / f)))
 
 
+PREVIEW_BUDGET_MPX = 100   # all embedded channels together, in million pixels
+PREVIEW_PLANE_MPX = 6      # one channel at most, so the composer stays quick to redraw
+
+
+def auto_preview_px(w: int, h: int, n_channels: int, budget_mpx: float = PREVIEW_BUDGET_MPX, min_px: int = 1000) -> int:
+    """Long side of the preview: full resolution when every channel of the region fits into the
+    budget (a small region), else as large as the budget allows, but at least min_px."""
+    per_plane = min(budget_mpx * 1e6 / max(1, n_channels), PREVIEW_PLANE_MPX * 1e6)
+    if w * h <= per_plane:
+        return max(w, h)
+    return max(min_px, int(max(w, h) * (per_plane / (w * h)) ** 0.5))
+
+
 def initial_spec(img, image_path, region, channels=None, inset=None, cells=None, stats=None) -> dict:
     names = channels or []
     if not names:  # nuclear stain plus the next two channels
@@ -67,11 +80,13 @@ def initial_spec(img, image_path, region, channels=None, inset=None, cells=None,
 
 def build_composer(image_path=None, out_path=None, region_geojson=None, region_name=None, inset_geojson=None,
                    inset_name=None, mask_path=None, mask_offset=None, tables=(), id_column=None, sample=None,
-                   channels=None, spec=None, spec_path=None, preview_px=1000, root=None, region=None,
-                   series=0, key_prefix="", embed=None, parts=False):
+                   channels=None, spec=None, spec_path=None, preview_px=None, root=None, region=None,
+                   series=0, key_prefix="", embed=None, parts=False, preview_budget=PREVIEW_BUDGET_MPX):
     """Write the composer for an image (and region, inset, cells) or a saved spec; returns its path.
     For `quattropak batch --preview`: parts=True returns (manifest, data scripts) instead of writing,
-    key_prefix keeps the data of several items apart, embed (channel names) embeds only those."""
+    key_prefix keeps the data of several items apart, embed (channel names) embeds only those.
+    preview_px: long side of the preview; None picks it from preview_budget (million pixels of all
+    embedded channels together): full resolution for small regions; "full" always full resolution."""
     t0 = time.time()
     from .spec import resolve_path
 
@@ -107,9 +122,15 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
         bbox, geom = [0, 0, W, H], None
     x0, y0, x1, y1 = bbox
     rw, rh = x1 - x0, y1 - y0
+    keep = [ci for ci, n in enumerate(img.channel_names) if embed is None or n in embed]
+    if preview_px is None:
+        preview_px = auto_preview_px(rw, rh, len(keep), preview_budget)
+    elif preview_px == "full":
+        preview_px = max(rw, rh)
+    preview_px = int(preview_px)
     ph, pw = preview_shape(rw, rh, preview_px)
-    log.info("region %s (%s) %d x %d px -> preview %d x %d px, %d channels", region.get("name") or "whole image",
-             region["type"], rw, rh, pw, ph, img.n_channels)
+    log.info("region %s (%s) %d x %d px -> preview %d x %d px%s, %d channels", region.get("name") or "whole image",
+             region["type"], rw, rh, pw, ph, " (full resolution)" if (pw, ph) == (rw, rh) else "", len(keep))
 
     pmask = polygon_mask(geom, bbox, (ph, pw)) if geom is not None else None
     scripts = []
@@ -123,7 +144,6 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
     stats, autos = {}, {}
     big = rw * rh > 25_000_000  # very large regions: statistics from a 4x preview, not every pixel
     sshape = preview_shape(rw, rh, 4 * preview_px) if big else None
-    keep = [ci for ci, n in enumerate(img.channel_names) if embed is None or n in embed]
     for ci in keep:
         name = img.channel_names[ci]
         a = img.read(ci, bbox, sshape)
