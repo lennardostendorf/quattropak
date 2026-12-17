@@ -124,7 +124,10 @@ Set up one figure in the composer and save it; `quattropak batch` then renders t
 ```bash
 quattropak batch figure.json --regions regions.geojson            # one figure per polygon, on the spec's image
 quattropak batch figure.json --regions regions.geojson --region-names A1,B2
+quattropak batch figure.json --regions regions/*.geojson         # several GeoJSONs: figures named after each file
 quattropak batch figure.json --vollmilch vollmilch_out            # one figure per sample (--samples S1,S2 for some)
+quattropak batch figure.json --vollmilch vollmilch_out --samples S1 --regions regions/*.geojson   # regions of S1, with its cells
+# (a spec saved in vollmilch_out/ finds the folder itself: --samples S1 without --vollmilch)
 quattropak batch figure.json --images a.ome.tif b.ome.tif         # one figure per image, of the whole image
 quattropak batch figure.json --images *.ome.tif --regions "regions/{stem}.geojson"   # each image's own regions
 quattropak batch figure.json items.csv                            # anything else: one row per figure

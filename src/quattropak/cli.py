@@ -9,7 +9,9 @@
     quattropak render figure_layout.json                                  # the whole figure
     quattropak batch figure.json items.csv               # one figure per row: image, region, inset, cells
     quattropak batch figure.json --regions regions.geojson               # every region of the template's image
+    quattropak batch figure.json --regions regions/*.geojson             # several GeoJSONs in one batch
     quattropak batch figure.json --vollmilch vollmilch_out               # every vollmilch sample
+    quattropak batch figure.json --vollmilch vollmilch_out --samples S --regions regions/*.geojson  # regions of S
     quattropak batch figure.json items.csv --preview     # check every figure in one composer first
 """
 from __future__ import annotations
@@ -170,22 +172,34 @@ def cmd_batch(a):
     from .batch import build_batch_preview, images_items, regions_items, render_batch, vollmilch_items
     from .spec import load_spec
 
-    sources = [x for x in (a.items, a.regions or a.images, a.vollmilch) if x]
-    if len(sources) > 1:
-        raise ValueError("give the items in one way: a CSV / JSON file, --images and/or --regions, or --vollmilch")
+    if a.items and (a.regions or a.images or a.vollmilch) or a.images and a.vollmilch:
+        raise ValueError("give the items in one way: a CSV / JSON file, --images and/or --regions, or --vollmilch "
+                         "(with --regions: those regions on each sample)")
+    if a.samples and not a.vollmilch and not a.items and not a.images:
+        from .vollmilch import list_samples
+        here = Path(a.spec).resolve().parent   # a spec saved in (or next to) the vollmilch output folder
+        if list_samples(here):
+            a.vollmilch = str(here)
+    if a.samples and not a.vollmilch:
+        raise ValueError("--samples goes with --vollmilch OUT_DIR, e.g. --vollmilch vollmilch_out --samples region_1 "
+                         "(--regions alone puts the regions on the template's image, with the template's cells)")
+    if a.region_names and not a.regions:
+        raise ValueError("--region-names goes with --regions")
     names = lambda v: [x.strip() for x in v.split(",") if x.strip()] if v else None  # noqa: E731
     items = a.items
+    samples = None
+    if a.vollmilch:
+        smp = names(a.samples)
+        samples = vollmilch_items(a.vollmilch, None if smp in (None, ["all"]) else smp)
     if a.regions:
-        items = regions_items(load_spec(a.spec), a.regions, names(a.region_names), a.spec, a.root, images=a.images)
+        items = regions_items(load_spec(a.spec), a.regions, names(a.region_names), a.spec, a.root, images=a.images,
+                              on=samples)
     elif a.images:
         items = images_items(a.images)
-    elif a.vollmilch:
-        smp = names(a.samples)
-        items = vollmilch_items(a.vollmilch, None if smp in (None, ["all"]) else smp)
+    elif samples:
+        items = samples
     if a.page_width_mm and not a.assemble:
         raise ValueError("--page-width-mm goes with --assemble")
-    if a.region_names and not a.regions or a.samples and not a.vollmilch:
-        raise ValueError("--region-names goes with --regions, --samples with --vollmilch")
     rename = {}
     for pair in names(a.rename) or []:
         old, sep, new = pair.partition("=")
@@ -311,11 +325,14 @@ def main(argv=None):
                                             "mask, mask_offset, cells, sample, <channel>.min, <channel>.max")
     p.add_argument("--images", nargs="+", metavar="IMAGE", help="one figure per image, of the whole image (with --regions: "
                                                                 "of each polygon on each image)")
-    p.add_argument("--regions", metavar="GEOJSON", help="one figure per polygon of this GeoJSON, on the template's image "
-                                                        "or on each of --images; {stem} in the path is each image's name")
+    p.add_argument("--regions", nargs="+", metavar="GEOJSON",
+                   help="one figure per polygon of these GeoJSONs (one or several files), on the template's image, "
+                        "on each of --images or on each sample of --vollmilch; {stem} in the path is each image's name")
     p.add_argument("--region-names", help="comma-separated: only these polygons of --regions")
-    p.add_argument("--vollmilch", metavar="OUT_DIR", help="one figure per sample of this vollmilch output folder")
-    p.add_argument("--samples", help="comma-separated samples of --vollmilch (default: all)")
+    p.add_argument("--vollmilch", metavar="OUT_DIR", help="one figure per sample of this vollmilch output folder "
+                                                         "(with --regions: one per region of each sample)")
+    p.add_argument("--samples", help="comma-separated samples of --vollmilch (default: all); without --vollmilch, of the "
+                                           "vollmilch output folder the spec is saved in (or next to)")
     p.add_argument("-o", "--output", help="folder for the figures (default: figures/<basename>/ next to the spec)")
     p.add_argument("--format", help="comma-separated: pdf,svg,png,tiff (default: from the spec)")
     p.add_argument("--dpi", type=int)

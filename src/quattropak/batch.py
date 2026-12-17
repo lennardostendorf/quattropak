@@ -123,32 +123,61 @@ def _limit_key(k: str) -> str | None:
     return f"{m.group(1)}.{m.group(2).lower()}" if m else None
 
 
-def regions_items(spec: dict, geojson, names=None, spec_path=None, root=None, images=None) -> list[dict]:
-    """One item per polygon of a GeoJSON (or the polygons named), on the template's image, or on each
-    of `images`. With images, "{stem}" in the GeoJSON path stands for each image's name
-    (regions/{stem}.geojson: one GeoJSON per image, as QuPath exports them)."""
+def regions_items(spec: dict, geojson, names=None, spec_path=None, root=None, images=None, on=None) -> list[dict]:
+    """One item per polygon of one or several GeoJSONs (or the polygons named), on the template's image,
+    on each of `images`, or on each item of `on` (e.g. vollmilch samples from `vollmilch_items`, whose
+    image, mask and cell tables each region then uses). "{stem}" in a GeoJSON path stands for each
+    image's name (regions/{stem}.geojson: one GeoJSON per image, as QuPath exports them).
+
+    Several GeoJSONs (or several items of `on`) name each figure after its file (and sample):
+    <sample>_<file>, or <sample>_<file>_<polygon> for files with more than one polygon."""
     from .geometry import read_geojson
     from .image import image_stem
 
-    if images:
-        pairs = [(str(resolve_path(str(i), None, root)), 0) for i in images]
+    files = [geojson] if isinstance(geojson, (str, Path)) else list(geojson)
+    if not files:
+        raise ValueError("--regions needs a GeoJSON")
+    if images and on:
+        raise ValueError("give --images or the samples of --vollmilch, not both")
+    if on:
+        bases = [{k: v for k, v in b.items() if k not in ("region", "name")} for b in on]
+        prefixes = [b.get("sample") or b.get("name") or "" for b in on]
+    elif images:
+        bases = [{"image": str(resolve_path(str(i), None, root)), "series": 0} for i in images]
+        prefixes = [image_stem(b["image"], 0) for b in bases]
     else:
-        pairs = [(str(resolve_path(spec["image"]["path"], spec_path, root)), spec["image"].get("series", 0))]
-    if "{stem}" in str(geojson) and not images:
-        raise ValueError("{stem} in --regions needs --images")
-    out = []
-    for img, ser in pairs:
-        gj = resolve_path(str(geojson).replace("{stem}", image_stem(img, ser)), None, root)
-        polys = read_geojson(gj)
-        if names:
+        bases = [{"image": str(resolve_path(spec["image"]["path"], spec_path, root)),
+                  "series": spec["image"].get("series", 0)}]
+        prefixes = [None]
+    if any("{stem}" in str(f) for f in files) and not (images or on):
+        raise ValueError("{stem} in --regions needs --images (or --vollmilch)")
+    named = len(files) > 1 or bool(on) and len(bases) > 1
+    out, found = [], set()
+    for base, pre in zip(bases, prefixes):
+        for f in files:
+            gj = resolve_path(str(f).replace("{stem}", image_stem(base["image"], int(base.get("series") or 0))), None, root)
+            polys = read_geojson(gj)
             have = [n for n, _ in polys]
-            miss = [n for n in names if n not in have]
-            if miss:
-                raise KeyError(f"{gj}: no annotation named {', '.join(map(repr, miss))}. Names: {', '.join(have)}")
-            polys = [(n, g) for n, g in polys if n in names]
-        out += [{"image": img, "series": ser,
-                 "region": {"type": "polygon", "name": n, "source": f"{gj.name}#{n}", "geometry": g}}
-                for n, g in polys]
+            if names:
+                if len(files) == 1:
+                    miss = [n for n in names if n not in have]
+                    if miss:
+                        raise KeyError(f"{gj}: no annotation named {', '.join(map(repr, miss))}. Names: {', '.join(have)}")
+                found.update(n for n in names if n in have)
+                polys = [(n, g) for n, g in polys if n in names]
+            for n, g in polys:
+                it = {**base, "region": {"type": "polygon", "name": n, "source": f"{gj.name}#{n}", "geometry": g}}
+                if named:
+                    parts = [pre if len(bases) > 1 else None, Path(gj.name).stem if len(files) > 1 else None,
+                             n if len(files) == 1 or len(polys) > 1 else None]
+                    it["name"] = "_".join(p for p in parts if p)
+                out.append(it)
+    if names and len(files) > 1:
+        miss = [n for n in names if n not in found]
+        if miss:
+            raise KeyError(f"no annotation named {', '.join(map(repr, miss))} in {', '.join(str(f) for f in files)}")
+    if not out:
+        raise ValueError("--regions: no polygons to render")
     return out
 
 
