@@ -4,6 +4,8 @@
 
 Publication-ready figures from multiplex histology images, made reproducible. A sister project of [vollmilch](https://github.com/lennardostendorf/vollmilch).
 
+![Quattropak workflow](docs/quattropak_workflow.png)
+
 1. `quattropak compose` writes a **composer**: one HTML file, opened in any browser, with no server and no internet connection needed. In it you choose channels, colours and display ranges, an inset, single-channel panels, channel names, a scale bar and how cells are shown. The preview shows the figure at its printed proportions.
 2. **Save figure.json** downloads every choice as a small JSON file, the *figure spec*.
 3. `quattropak render figure.json` builds the figure from the full-resolution image as PDF, SVG, PNG or TIFF. The same spec always gives the same figure: keep it with the figure, put it in the paper's repository, or change one value and render again.
@@ -245,7 +247,7 @@ mamba env create -f environment.yml && mamba activate quattropak    # or, in the
 pytest            # with deno or node installed, the composer's JavaScript is tested against the Python renderer
 ```
 
-The logo and banner in `docs/` are drawn by `docs/make_logo.py` (run it in `docs/`); `src/quattropak/assets/logo.svg` is the copy used in the composer.
+The logo and banner in `docs/` are drawn by `docs/make_logo.py`, the workflow diagram by `docs/make_workflow.py` (run them in `docs/`); `src/quattropak/assets/logo.svg` is the copy used in the composer.
 
 ## License
 
