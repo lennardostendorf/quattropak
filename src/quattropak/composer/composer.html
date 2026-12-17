@@ -1112,10 +1112,10 @@ function channelCard(ch, i, list, extra) {
       <button class="mini mv${extra ? "" : " adv"}" title="${extra ? "move into the coloured image" : "show only as a grey panel"}">${extra ? "→ colour" : "→ grey"}</button>
       <button class="mini up" title="move up">↑</button><button class="mini dn" title="move down">↓</button><button class="mini x" title="remove">×</button></div>
       <div class="row"><input type="text" class="lab" value="" title="name shown in the figure"></div>
-      <canvas title="drag to set the black (left) or white (right) point; histogram of the preview${st.zero_frac > 0.5 ? ", without the " + Math.round(st.zero_frac * 100) + "% zero pixels" : ""}"></canvas>
-      <div class="rng"><span class="small">black</span><input type="range" class="rmin" min="0" max="1000"><input type="number" class="nmin" step="any"></div>
-      <div class="rng"><span class="small">white</span><input type="range" class="rmax" min="0" max="1000"><input type="number" class="nmax" step="any"></div>
-      <div class="row"><span class="small">gamma</span><input type="number" class="gam" min="0.1" max="5" step="0.05" style="width:58px"><button class="mini auto" title="mostly-zero (background-subtracted) channels: black 0, white = 95th percentile of the positive pixels; others: 1st and 99.5th percentile">auto</button>
+      <canvas title="drag to set the low (left) or high (right) end of the display range; histogram of the preview${st.zero_frac > 0.5 ? ", without the " + Math.round(st.zero_frac * 100) + "% zero pixels" : ""}"></canvas>
+      <div class="rng"><span class="small">low</span><input type="range" class="rmin" min="0" max="1000"><input type="number" class="nmin" step="any"></div>
+      <div class="rng"><span class="small">high</span><input type="range" class="rmax" min="0" max="1000"><input type="number" class="nmax" step="any"></div>
+      <div class="row"><span class="small">gamma</span><input type="number" class="gam" min="0.1" max="5" step="0.05" style="width:58px"><button class="mini auto" title="mostly-zero (background-subtracted) channels: low 0, high = 95th percentile of the positive pixels; others: 1st and 99.5th percentile">auto</button>
       <span class="small">${st.zero_frac > 0.5 ? Math.round(st.zero_frac * 100) + "% zeros" : ""}</span></div>`;
     const q = sel => d.querySelector(sel);
     q(".lab").value = ch.label;
