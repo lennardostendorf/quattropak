@@ -364,3 +364,65 @@ def test_jobs_and_skip_existing(data):
     main(["batch", "figure.json", "--regions", "regions.geojson", "--skip-existing"])
     assert [r["status"] for r in summary(out / "fig_batch.csv")] == ["skipped", "rendered"]
     assert (out / "fig_zoom.png").exists()
+
+
+def _poly_file(path, polys):
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"classification": {"name": n}},
+         "geometry": {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}}
+        for n, (x0, y0, x1, y1) in polys]}))
+
+
+def test_regions_from_several_geojsons(data, capsys):
+    """--regions takes several files (a shell glob): one batch, figures named after each file."""
+    template(cells={"mask": {"path": "labels.tif"}, "tables": ["cells.csv"], "color_by": "cluster",
+                    "column": "cluster", "style": "outline"})
+    rd = data["dir"] / "regions"
+    rd.mkdir()
+    _poly_file(rd / "perivasc_3.geojson", [("Perivascular", (50, 50, 150, 120))])
+    _poly_file(rd / "perivasc_4.geojson", [("Perivascular", (200, 100, 300, 180))])
+    _poly_file(rd / "two.geojson", [("a", (40, 40, 120, 100)), ("b", (150, 150, 250, 230))])
+    files = [str(rd / f) for f in ("perivasc_3.geojson", "perivasc_4.geojson", "two.geojson")]
+    main(["batch", "figure.json", "--regions", *files, "--dry-run"])
+    assert "4 figures checked" in capsys.readouterr().out
+    main(["batch", "figure.json", "--regions", *files, "--format", "png"])
+    out = data["dir"] / "figures" / "fig"
+    for n in ("perivasc_3", "perivasc_4", "two_a", "two_b"):
+        assert (out / f"fig_{n}.png").exists()
+    s = json.loads((out / "suppl" / "fig_perivasc_4.spec.json").read_text())
+    assert s["region"]["source"] == "perivasc_4.geojson#Perivascular"
+    assert s["cells"]["mask"]["path"] == "labels.tif" and s["cells"]["tables"] == ["cells.csv"]
+    # --region-names: a name found in any of the files
+    b = expand_batch("figure.json", regions_items(normalize(base_spec()), files, ["b"]))
+    assert [x.name for x in b] == ["two"]
+    with pytest.raises(SystemExit, match="no annotation named 'nope'"):
+        main(["batch", "figure.json", "--regions", *files, "--region-names", "nope"])
+
+
+def test_regions_of_one_vollmilch_sample(data, capsys):
+    """--vollmilch OUT --samples S --regions *.geojson: every region on that sample's image, with its cells."""
+    template(cells={"color_by": "none", "style": "outline", "mask": {"path": "labels.tif"}})
+    sd = data["dir"] / "vollmilch_out" / "samples" / "region_1"
+    sd.mkdir(parents=True)
+    y0, y1, x0, x1 = 20, 280, 30, 370
+    (sd / "meta.json").write_text(json.dumps({"sample": "region_1", "name": "region_1", "bbox": [y0, y1, x0, x1],
+                                              "image_path": str(data["dir"] / "img.ome.tif")}))
+    tifffile.imwrite(sd / "cell_labels.tif", data["lab"][y0:y1, x0:x1])
+    rd = data["dir"] / "regions"
+    rd.mkdir()
+    _poly_file(rd / "perivasc_3.geojson", [("Perivascular", (50, 50, 150, 120))])
+    _poly_file(rd / "perivasc_4.geojson", [("Perivascular", (200, 100, 300, 180))])
+    files = [str(rd / "perivasc_3.geojson"), str(rd / "perivasc_4.geojson")]
+    main(["batch", "figure.json", "--vollmilch", ".", "--samples", "region_1", "--regions", *files])
+    out = data["dir"] / "figures" / "fig"
+    assert sorted(p.name for p in out.glob("*.png")) == ["fig_perivasc_3.png", "fig_perivasc_4.png"]
+    s = json.loads((out / "suppl" / "fig_perivasc_3.spec.json").read_text())
+    assert s["region"]["source"] == "perivasc_3.geojson#Perivascular"
+    assert s["cells"]["mask"]["path"].endswith("region_1/cell_labels.tif") and s["cells"]["sample"] == "region_1"
+    # the spec saved in the vollmilch output folder: --samples finds the folder without --vollmilch
+    save_spec(json.loads((data["dir"] / "figure.json").read_text()), data["dir"] / "vollmilch_out" / "figure2.json")
+    main(["batch", "vollmilch_out/figure2.json", "--regions", *files, "--samples", "region_1", "--dry-run"])
+    out_txt = capsys.readouterr().out
+    assert "perivasc_3" in out_txt and "perivasc_4" in out_txt and "2 figures checked" in out_txt
+    with pytest.raises(SystemExit, match="--samples goes with --vollmilch"):
+        main(["batch", "figure.json", "--images", "img.ome.tif", "--samples", "region_1"])
