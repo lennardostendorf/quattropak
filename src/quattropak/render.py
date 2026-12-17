@@ -536,7 +536,7 @@ def methods_text(p: Prepared, sb_main, sb_inset) -> str:
              f"(pixels x {x0}-{x1}, y {y0}-{y1})" + (f", rotated {s['view']['rotate']}°" if s['view']['rotate'] else "")
              + (", mirrored" if s["view"]["flip"] else "") + "."]
     if s["channels"]:
-        lines.append("Channels (colour, display range black-white, gamma): " + "; ".join(
+        lines.append("Channels (colour, display range low-high, gamma): " + "; ".join(
             f"{c['label']}{' (' + c['name'] + ')' if c['label'] != c['name'] else ''} {c['color']}, "
             f"{fmt(float(c['min']))}-{fmt(float(c['max']))}" + (f", gamma {float(c['gamma']):g}" if float(c['gamma']) != 1 else "")
             for c in s["channels"]) + ". Colours are mixed additively; the same display range is used in every panel.")
