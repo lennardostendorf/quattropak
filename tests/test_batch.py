@@ -426,3 +426,44 @@ def test_regions_of_one_vollmilch_sample(data, capsys):
     assert "perivasc_3" in out_txt and "perivasc_4" in out_txt and "2 figures checked" in out_txt
     with pytest.raises(SystemExit, match="--samples goes with --vollmilch"):
         main(["batch", "figure.json", "--images", "img.ome.tif", "--samples", "region_1"])
+
+
+def test_vollmilch_samples_keep_template_tables(data):
+    """Tables the template added (compose --vollmilch --cells celltypes.csv) go to every sample of the batch,
+    filtered to that sample by cell_id; tables without sample or cell_id are left out with a note."""
+    import pandas as pd
+
+    lab = data["lab"]
+    ids = np.unique(lab)[1:]
+    for s, bbox in (("S1", [0, 150, 0, 200]), ("S2", [150, 300, 200, 400])):
+        sd = data["dir"] / "vollmilch_out" / "samples" / s
+        sd.mkdir(parents=True)
+        (sd / "meta.json").write_text(json.dumps({"sample": s, "name": s, "bbox": bbox,
+                                                  "image_path": str(data["dir"] / "img.ome.tif")}))
+        y0, y1, x0, x1 = bbox
+        tifffile.imwrite(sd / "cell_labels.tif", lab[y0:y1, x0:x1])
+        pd.DataFrame({"sample": s, "object_id": ids, "cell_id": [f"{s}:{i}" for i in ids]}).to_parquet(sd / "cells.parquet")
+    emb = data["dir"] / "vollmilch_out" / "embeddings"
+    emb.mkdir()
+    pd.DataFrame({"cell_id": [f"{s}:{i}" for s in ("S1", "S2") for i in ids], "leiden_0.5": 1}).to_parquet(emb / "umap.parquet")
+    pd.DataFrame({"cell_id": [f"{s}:{i}" for s in ("S1", "S2") for i in ids],
+                  "celltype": [f"{s} type {i % 2}" for s in ("S1", "S2") for i in ids]}).to_csv("celltypes.csv", index=False)
+    pd.DataFrame({"object_id": ids, "score": 1.0}).to_csv("plain.csv", index=False)
+    template(cells={"color_by": "cluster", "column": "celltype", "style": "fill",
+                    "mask": {"path": "vollmilch_out/samples/S1/cell_labels.tif", "offset_px": [0, 0]},
+                    "tables": ["vollmilch_out/samples/S1/cells.parquet", "celltypes.csv", "plain.csv",
+                               "vollmilch_out/embeddings/umap.parquet"], "sample": "S1"})
+    from quattropak.batch import vollmilch_items
+
+    b = expand_batch("figure.json", vollmilch_items("."))
+    t = {x.name: x.spec["cells"]["tables"] for x in b}
+    assert t["S2"] == ["vollmilch_out/samples/S2/cells.parquet", "celltypes.csv", "vollmilch_out/embeddings/umap.parquet"]
+    assert t["S1"][1] == "celltypes.csv" and len(t["S1"]) == 3
+    assert any("plain.csv left out" in n for n in b[1].notes)
+    p = prepare(b[1].spec)
+    try:
+        assert set(p.cells_df["celltype"].dropna()) <= {"S2 type 0", "S2 type 1"} and p.cells_df["celltype"].notna().any()
+    finally:
+        p.img.close()
+    res = render_batch("figure.json", vollmilch_items("."))
+    assert all(r.status == "rendered" for r in res)

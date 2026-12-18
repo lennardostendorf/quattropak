@@ -308,6 +308,38 @@ def _check_box(b, img, what: str, notes: list):
         notes.append(f"{what} cut to the image ({img.width} x {img.height} px)")
 
 
+def _with_template_tables(tables: list[str], tpl_tables: list[str], notes: list) -> list[str]:
+    """A vollmilch sample's tables plus the template's other tables (e.g. cell types from Seurat added with
+    `compose --cells`), before the embeddings. Only tables with a `sample` or `cell_id` column are kept:
+    their rows can be matched to each sample; plain object ids would put one sample's values on every sample."""
+    from .cells import table_columns
+    from .vollmilch import is_vollmilch_table
+
+    have = {str(Path(t).resolve()) for t in tables}
+    extra = []
+    for t in tpl_tables:
+        p = Path(t)
+        if str(p.resolve()) in have or is_vollmilch_table(p):
+            continue
+        if not p.exists():
+            notes.append(f"template cell table {p.name} not found, left out")
+            continue
+        try:
+            cols = table_columns(p)
+        except Exception as e:   # unreadable: say so rather than fail the figure
+            notes.append(f"template cell table {p.name} left out: {e}")
+            continue
+        if "sample" not in cols and "cell_id" not in cols:
+            notes.append(f"template cell table {p.name} left out: no sample or cell_id column to match its rows to each sample")
+            continue
+        extra.append(store_path(p))
+        have.add(str(p.resolve()))
+    if not extra:
+        return tables
+    at = next((i for i, t in enumerate(tables) if Path(t).parent.name == "embeddings"), len(tables))
+    return tables[:at] + extra + tables[at:]
+
+
 def _item_spec(tpl: dict, tpl_key, item: dict, base, root, images: dict, rename=None, crop_um=None):
     """(spec, notes, default name) of one item."""
     from .image import image_stem, open_image
@@ -391,6 +423,8 @@ def _item_spec(tpl: dict, tpl_key, item: dict, base, root, images: dict, rename=
         cells = item.get("cells") or []
         cells = [x.strip() for x in cells.split(";") if x.strip()] if isinstance(cells, str) else list(cells)
         c["tables"] = [store_path(resolve_path(str(t), base, root)) for t in cells]
+        if item.get("_auto"):   # vollmilch samples: keep the tables the template added (compose --cells)
+            c["tables"] = _with_template_tables(c["tables"], tpl["cells"].get("tables") or [], notes)
         c["sample"] = item.get("sample") or None
     elif same:
         if item.get("sample"):

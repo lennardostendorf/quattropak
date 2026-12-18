@@ -130,6 +130,7 @@ quattropak batch figure.json --regions regions/*.geojson         # several GeoJS
 quattropak batch figure.json --vollmilch vollmilch_out            # one figure per sample (--samples S1,S2 for some)
 quattropak batch figure.json --vollmilch vollmilch_out --samples S1 --regions regions/*.geojson   # regions of S1, with its cells
 # (a spec saved in vollmilch_out/ finds the folder itself: --samples S1 without --vollmilch)
+# (tables the spec added with compose --cells, e.g. cell types, go to every sample: they need a cell_id or sample column)
 quattropak batch figure.json --images a.ome.tif b.ome.tif         # one figure per image, of the whole image
 quattropak batch figure.json --images *.ome.tif --regions "regions/{stem}.geojson"   # each image's own regions
 quattropak batch figure.json items.csv                            # anything else: one row per figure

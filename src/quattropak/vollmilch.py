@@ -18,6 +18,15 @@ def list_samples(path) -> list[str]:
     return sorted(p.name for p in sd.iterdir() if (p / "meta.json").exists()) if sd.is_dir() else []
 
 
+def is_vollmilch_table(path) -> bool:
+    """True for the cell tables vollmilch writes per sample or for all samples (samples/<s>/cells.parquet,
+    embeddings/*.parquet): `--vollmilch` adds those of each sample itself."""
+    p = Path(path)
+    if p.name == "cells.parquet" and p.parent.parent.name == "samples" and (p.parent / "meta.json").exists():
+        return True
+    return p.parent.name == "embeddings" and (p.parent.parent / "samples").is_dir()
+
+
 def vollmilch_sample(path, sample: str, extra_tables=(), image=None, series=None) -> dict:
     """{image, series, region, mask, tables, sample} of one sample. `image`/`series` replace the
     sample's image; `extra_tables` come after the sample's cells.parquet, before the embeddings."""
