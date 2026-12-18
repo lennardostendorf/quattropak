@@ -52,7 +52,7 @@ quattropak compose figure.json                           # open a saved spec aga
 
 Run the commands from your project folder: image paths are written into the spec relative to the folder you run `compose` in. `render` looks for them relative to that folder, then next to the spec, then under `--root`. It checks that the image it finds has the channels and size recorded in the spec.
 
-**With vollmilch:** `quattropak compose --vollmilch vollmilch_out --sample Biopsy_1` takes the image, the region outline, the cell mask (`cell_labels.tif`) and the cell tables (`cells.parquet`, plus the Leiden clusters of every embedding) of that sample. Add gated populations with `--cells vollmilch_out/export/<gates>/classes.csv`.
+**With vollmilch:** `quattropak compose --vollmilch vollmilch_out --sample Biopsy_1` takes the image, the region outline, the cell mask (`cell_labels.tif`) and the cell tables (`cells.parquet`, plus the Leiden clusters of every embedding) of that sample. Add gated populations with `--cells vollmilch_out/export/<gates>/classes.csv`. Cell types from vollmilch's `cell_labels` (e.g. annotated in Seurat) come along too: vollmilch writes them to `vollmilch_out/cell_labels.parquet`, and each label column is a category to colour by. If the labels CSV changed after vollmilch last wrote that file, quattropak warns; run `vollmilch report` (or `inspect`) again to update it.
 
 ## What a figure can contain
 
@@ -79,7 +79,7 @@ Run the commands from your project folder: image paths are written into the spec
 - **Rotation** by 90° steps and mirroring.
 - **Cells** (cellular mode), from a cell mask and/or cell tables. They start switched off even when a mask or tables are given; tick *show cells* (advanced settings) to draw them:
   - outlines of every cell,
-  - cells coloured by a **cluster / category** column (Leiden, gated population, …). Every category has a colour and can be hidden. A legend lists the shown categories.
+  - cells coloured by a **cluster / category** column (Leiden, gated population, cell type, …). Every category has a colour and can be hidden. Cells without a value (e.g. not in the cell types file) form the category `NA`, grey by default, listed last; switch it off to hide those cells. A legend lists the shown categories. In a batch, every figure uses the same colours: categories the template does not know get colours it does not use yet.
   - cells coloured by a **marker intensity** or any numeric column, with a colour map (viridis, magma, …), a range and a colour bar,
   - drawn as filled cells (optionally outlined), outlines or dots (dots need only x/y columns, no mask),
   - on the main image (over the composite or on black) or as a separate panel beside it.

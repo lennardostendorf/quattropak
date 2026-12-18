@@ -457,6 +457,39 @@ def _inputs(template, items, root):
 
 
 # ---------------------------------------------------------------------------------------- the batch
+def _shared_palette(out: list, root) -> list[str]:
+    """Colouring by a category (cell types, clusters): one palette for the whole batch, so a level has
+    the same colour in every figure. The template's colours stay; levels it lacks (e.g. cell types of
+    other samples) get NA grey or palette colours it does not use yet."""
+    from .cells import categories, fill_palette, load_tables, sort_levels
+
+    cs = [b.spec["cells"] for b in out if b.spec.get("cells")]
+    if not cs or any(c["color_by"] != "cluster" or not c.get("column") for c in cs):
+        return []
+    col, levels, seen, problems = cs[0]["column"], set(), set(), []
+    for b in out:
+        c = b.spec.get("cells")
+        if not c or not c.get("tables"):
+            continue
+        key = (tuple(c["tables"]), c.get("sample"))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            df = load_tables([resolve_path(t, None, root) for t in c["tables"]], c.get("id_column"), c.get("sample"))
+        except (ValueError, KeyError, FileNotFoundError, OSError) as e:
+            problems.append(f"{b.where}: cell tables: {e.args[0] if isinstance(e, KeyError) and e.args else e}")
+            continue
+        if col in df.columns:
+            levels.update(categories(df[col]))
+    if problems or not levels:
+        return problems
+    pal = fill_palette(cs[0].get("palette"), sort_levels(levels))
+    for c in cs:
+        c["palette"] = dict(pal)
+    return []
+
+
 def expand_batch(template, items=None, root=None, same_scale=True, width_mm=None, dpi=None, contrast="fixed",
                  contrast_channels=None, check_contrast=True, rename=None, crop_um=None) -> list[BatchItem]:
     """One complete spec per item, checked; nothing is rendered.
@@ -500,6 +533,8 @@ def expand_batch(template, items=None, root=None, same_scale=True, width_mm=None
             defaults.append(default)
         if not problems:
             problems += _contrast(out, tpl, tpath, tkey, images, root, contrast, contrast_channels, check_contrast)
+        if not problems:
+            problems += _shared_palette(out, root)
     finally:
         for img in images.values():
             img.close()

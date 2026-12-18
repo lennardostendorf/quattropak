@@ -16,7 +16,8 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__
-from .cells import (Mask, cmap_lut, column_kinds, load_tables, resize_labels, xy_columns)
+from .cells import (Mask, categories, cluster_values, cmap_lut, column_kinds, load_tables, resize_labels,
+                    xy_columns)
 from .geometry import geometry_bbox, pick_geojson, polygon_mask, polygon_rings
 from .image import area_resize, auto_range, channel_stats, default_color, image_label, image_stem, open_image
 from .spec import ARROW_COLORS, CMAPS, DEFAULTS, normalize, store_path
@@ -228,11 +229,10 @@ def build_composer(image_path=None, out_path=None, region_geojson=None, region_n
                 if k in skip:
                     continue
                 if kind == "cluster":
-                    v = d[k].astype(str).where(d[k].notna(), None)
-                    levels = sorted(set(x for x in v if x is not None),
-                                    key=lambda s: (0, float(s), s) if _isnum(s) else (1, 0.0, s.lower()))
+                    v = cluster_values(d[k])
+                    levels = categories(d[k])          # NA (cells without a value) last
                     lut = {lv: i for i, lv in enumerate(levels)}
-                    codes = np.array([lut[x] if x is not None else 65535 for x in v], np.uint16)
+                    codes = np.array([lut[x] for x in v], np.uint16)
                     key = f"cells:c:{len(cols)}"
                     add(key, codes)
                     cols.append({"name": str(k), "kind": "cluster", "levels": levels, "key": key})
@@ -290,11 +290,3 @@ def write_composer(manifest: dict, scripts: list, title: str, out_path) -> Path:
     out_path = Path(out_path)
     out_path.write_text(html, encoding="utf-8")
     return out_path
-
-
-def _isnum(s: str) -> bool:
-    try:
-        float(s)
-        return True
-    except ValueError:
-        return False

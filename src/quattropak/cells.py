@@ -27,6 +27,8 @@ PALETTE = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e
 ID_COLUMNS = ("object_id", "label", "Label", "cell_id", "CellID", "cell", "id")
 XY_COLUMNS = (("x_px", "y_px"), ("x", "y"), ("X_centroid", "Y_centroid"), ("centroid_x", "centroid_y"),
               ("Centroid X px", "Centroid Y px"))
+NA_LEVEL = "NA"          # cells without a value in a category column (e.g. not in a cell types file)
+NA_COLOR = "#bdbdbd"     # drawn grey by default; switch it off like any category to hide those cells
 CLUSTERISH = re.compile(r"leiden|louvain|cluster|population|phenotype|class|type|gate|label", re.I)
 
 
@@ -52,13 +54,22 @@ def _int_ids(s: pd.Series) -> pd.Series:
     return t.astype("int64")
 
 
+def _id_like(s: pd.Series) -> bool:
+    """Numbers, or text ending in a number (`<sample>:<id>`): not a text annotation such as a column
+    "label" holding cell types."""
+    if pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
+        return True
+    v = s.dropna().astype(str).head(1000)
+    return bool(len(v)) and bool(v.str.contains(r"\d\s*$").all())
+
+
 def _id_column(df: pd.DataFrame, want: str | None) -> str:
     if want:
         if want not in df.columns:
             raise KeyError(f"id column {want!r} not in the cell table. Columns: {', '.join(map(str, df.columns[:30]))}")
         return want
     for c in ID_COLUMNS:
-        if c in df.columns:
+        if c in df.columns and _id_like(df[c]):
             return c
     raise KeyError(f"no cell id column ({', '.join(ID_COLUMNS)}) in the cell table; set cells.id_column")
 
@@ -127,13 +138,45 @@ def natural_key(v):
         return (1, 0.0, s.lower())
 
 
+def cluster_values(s: pd.Series) -> pd.Series:
+    """A category column as text; cells without a value are NA_LEVEL."""
+    return s.astype(str).where(s.notna(), NA_LEVEL)
+
+
+def sort_levels(levels) -> list[str]:
+    """Natural order, NA last."""
+    vals = set(levels)
+    return sorted(vals - {NA_LEVEL}, key=natural_key) + ([NA_LEVEL] if NA_LEVEL in vals else [])
+
+
 def categories(s: pd.Series) -> list[str]:
-    vals = s.dropna().astype(str).unique().tolist()
-    return sorted(vals, key=natural_key)
+    """The levels of a category column, in natural order, NA last."""
+    return sort_levels(cluster_values(s).unique().tolist())
+
+
+def default_color(level: str, i: int) -> str:
+    return NA_COLOR if level == NA_LEVEL else PALETTE[i % len(PALETTE)]
 
 
 def default_palette(cats) -> dict:
-    return {c: PALETTE[i % len(PALETTE)] for i, c in enumerate(cats)}
+    return {c: default_color(c, i) for i, c in enumerate(cats)}
+
+
+def fill_palette(palette: dict | None, levels) -> dict:
+    """The palette plus a colour for every level it lacks: NA grey, the others the first palette
+    colours not used yet (so a level a template did not know never takes another level's colour).
+    Levels set to "" (switched off) stay off."""
+    out = dict(palette or {})
+    used = {str(v).lower() for v in out.values() if v}
+    free = [c for c in PALETTE if c.lower() not in used]
+    for i, lv in enumerate(levels):
+        if lv in out:
+            continue
+        if lv == NA_LEVEL:
+            out[lv] = NA_COLOR
+        else:
+            out[lv] = free.pop(0) if free else PALETTE[i % len(PALETTE)]
+    return out
 
 
 # ------------------------------------------------------------------ masks
@@ -227,11 +270,11 @@ def cell_colors(df: pd.DataFrame, c: dict):
         col = c["column"]
         if col not in df.columns:
             raise KeyError(f"cells.column {col!r} not in the cell table")
-        vals = df[col].astype(str).where(df[col].notna(), None).to_numpy(object)
+        vals = cluster_values(df[col]).to_numpy(object)
         pal = c.get("palette") or {}
         auto = default_palette(categories(df[col]))
         for i, v in enumerate(vals):
-            colr = pal.get(v, auto.get(v)) if v is not None else None
+            colr = pal.get(v, auto.get(v))
             if not colr:
                 ok[i] = False
             else:
