@@ -260,16 +260,17 @@ def _render_assembly(a):
         print(f)
 
 
-def main(argv=None):
+def build_parser():
+    """The command-line parser (docs/make_commands.py writes docs/commands.md from it)."""
     ap = argparse.ArgumentParser(prog="quattropak", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"quattropak {__version__}")
-    ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("-v", "--verbose", action="store_true", help="debug log; show the full error")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("inspect", help="channels, size and pixel size of an image (and region names of a GeoJSON)")
-    p.add_argument("image")
+    p.add_argument("image", help="image (.ome.tif, .qptiff, .ome.zarr)")
     p.add_argument("--series", type=int, default=0, help="image of a multi-image file (OME-TIFF ROIs/scenes, bioformats2raw series)")
-    p.add_argument("--geojson")
+    p.add_argument("--geojson", help="GeoJSON (QuPath annotations): list its region names")
     p.set_defaults(func=cmd_inspect)
 
     p = sub.add_parser("compose", help="write the interactive composer (HTML) for an image or a saved spec")
@@ -309,12 +310,12 @@ def main(argv=None):
     p.set_defaults(func=cmd_assemble)
 
     p = sub.add_parser("render", help="render a figure spec or an assembly layout to PDF / SVG / PNG / TIFF")
-    p.add_argument("spec")
+    p.add_argument("spec", help="figure spec (figure.json) or assembly layout (layout.json)")
     p.add_argument("-o", "--output", help="output path without extension (default: figures/<basename> next to the spec); "
                                           "the legend text and the spec used go into suppl/ beside the figure")
     p.add_argument("--format", help="comma-separated: pdf,svg,png,tiff (default: from the spec, pdf when not set)")
-    p.add_argument("--dpi", type=int)
-    p.add_argument("--width-mm", type=float)
+    p.add_argument("--dpi", type=int, help="resolution of PNG / TIFF and of the images in PDF / SVG (default: from the spec)")
+    p.add_argument("--width-mm", type=float, help="figure width (default: from the spec)")
     p.add_argument("--panels", action="store_true", help="also save every panel as a PNG at its rendered resolution (in suppl/)")
     p.add_argument("--root", help="folder to find relative paths of the spec in")
     p.set_defaults(func=cmd_render)
@@ -335,7 +336,7 @@ def main(argv=None):
                                            "vollmilch output folder the spec is saved in (or next to)")
     p.add_argument("-o", "--output", help="folder for the figures (default: figures/<basename>/ next to the spec)")
     p.add_argument("--format", help="comma-separated: pdf,svg,png,tiff (default: from the spec)")
-    p.add_argument("--dpi", type=int)
+    p.add_argument("--dpi", type=int, help="resolution (default: from the spec)")
     p.add_argument("--width-mm", type=float, help="width of the widest figure (default: from the spec)")
     p.add_argument("--contrast", choices=("fixed", "auto", "shared", "matched"), default="fixed",
                    help="display ranges: fixed (the spec's, default), auto (per image, from its region), shared "
@@ -363,8 +364,11 @@ def main(argv=None):
                    help="page width of --assemble (default 180, or wider if a figure needs it)")
     p.add_argument("--root", help="folder to find relative paths in")
     p.set_defaults(func=cmd_batch)
+    return ap
 
-    a = ap.parse_args(argv)
+
+def main(argv=None):
+    a = build_parser().parse_args(argv)
     _setup_logging(a.verbose)
     try:
         a.func(a)

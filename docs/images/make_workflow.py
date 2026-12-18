@@ -1,4 +1,4 @@
-"""Quattropak workflow diagram (SVG), in the style of vollmilch's. python make_workflow.py docs/
+"""Quattropak workflow diagram (SVG), in the style of vollmilch's. python make_workflow.py docs/images/
 
 The PNG is a 2x screenshot of the SVG, e.g.
 google-chrome --headless --hide-scrollbars --force-device-scale-factor=2 --window-size=1240,400 \
