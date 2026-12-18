@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__
-from .cells import (Mask, categories, cell_colors, cmap_lut, default_palette, draw_cells, hex_rgb, load_tables,
+from .cells import (Mask, categories, cell_colors, cmap_lut, default_palette, draw_cells, fill_palette, hex_rgb, load_tables,
                     lut_for, marker_range, resize_labels, xy_columns)
 from .geometry import View, polygon_mask, polygon_rings
 from .image import image_label, open_image
@@ -170,6 +170,10 @@ def prepare(spec: dict, spec_path=None, root=None) -> Prepared:
     df, mask, legend = None, None, None
     if spec["cells"] and spec["panels"]["main"]:   # cells are drawn on the main image or beside it
         mask, df_all = load_cells(spec, img, bbox, spec_path, root)
+        c = spec["cells"]
+        if df_all is not None and c["color_by"] == "cluster" and c.get("column") in df_all.columns:
+            # colours from all the table's levels, not only the region's, as the composer does
+            c["palette"] = fill_palette(c.get("palette"), categories(df_all[c["column"]]))
         df = cells_in_region(spec, df_all, mask, bbox, geom)
         legend = legend_info(spec, df)
     chans = spec["channels"]
