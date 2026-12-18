@@ -41,6 +41,17 @@ def read_table(path) -> pd.DataFrame:
     return pd.read_csv(p, sep=None, engine="python")
 
 
+def table_columns(path) -> list[str]:
+    """Column names of a cell table, without reading its rows."""
+    p = Path(path)
+    if p.suffix.lower() in (".parquet", ".pq"):
+        import pyarrow.parquet as pq
+
+        return list(pq.read_schema(p).names)
+    sep = "\t" if p.suffix.lower() in (".tsv", ".txt") or (p.suffix.lower() == ".gz" and ".tsv" in p.name.lower()) else None
+    return list(pd.read_csv(p, sep=sep, engine="python", nrows=0).columns)
+
+
 def _int_ids(s: pd.Series) -> pd.Series:
     if pd.api.types.is_integer_dtype(s):
         return s.astype("int64")
